@@ -31,7 +31,7 @@ pub fn key_allowed(code: u8) -> bool {
 }
 
 /// Plain printable ASCII only, single spaces, no '@' (it means something to
-/// the engine), at most MAX_SAY characters.
+/// the engine), at most MAX_SAY characters, swear words hidden.
 pub fn clean_say(text: &str) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::with_capacity(MAX_SAY);
     let mut space = true; // also trims the start
@@ -53,10 +53,11 @@ pub fn clean_say(text: &str) -> Vec<u8> {
     while out.last() == Some(&b' ') {
         out.pop();
     }
-    out
+    crate::profanity::censor(&out)
 }
 
-/// A name for a game: printable ASCII, single spaces, at most 24 characters.
+/// A name for a game: printable ASCII, single spaces, at most 24 characters,
+/// swear words hidden.
 pub fn clean_name(text: &str) -> String {
     let bytes = clean_say(text);
     let mut name: String = bytes.iter().take(24).map(|&b| b as char).collect();
@@ -242,6 +243,8 @@ mod tests {
         assert!(clean_say("\u{ff}\u{7f}").is_empty());
         assert_eq!(clean_name("<b>My   game</b> with a very long name indeed"), "<b>My game</b> with a ve");
         assert_eq!(clean_name("@@"), "A game");
+        assert_eq!(clean_name("Shit happens"), "#$&* happens");
+        assert_eq!(clean_say("oh fuck!"), b"oh #$&*!".to_vec());
     }
 
     #[test]

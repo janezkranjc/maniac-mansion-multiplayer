@@ -106,6 +106,7 @@ both next to `server-rs/`, so if you keep that layout no settings are needed.
 - It plays like the original: click a verb, then a thing. A sentence needs a
   second click to be carried out.
 - **Talk** lets your kid say a line you type; the others in the room see it.
+  Swear words, there and in game names, come out as `#$&*!`.
 - `.` skips a line of dialogue. The **Sound** button switches sound on and off.
 - Cutscenes are watched by everybody in the game.
 - When a player leaves or their kid dies, what they carried waits in a

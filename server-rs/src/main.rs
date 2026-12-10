@@ -8,6 +8,7 @@
 mod engine;
 mod game;
 mod http;
+mod profanity;
 mod proto;
 
 use std::collections::HashMap;
