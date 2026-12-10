@@ -1367,6 +1367,9 @@ impl Scumm {
 
     pub fn o2_set_state_intrinsic_off(&mut self) {
         let obj = self.get_active_object();
+        if self.mp_leaving_live_room() {
+            return;
+        }
         let st = self.get_state(obj) & !(K_OBJECT_STATE_INTRINSIC as i32);
         self.put_state(obj, st);
         self.mark_object_rect_as_dirty(obj);
@@ -1921,6 +1924,10 @@ impl Scumm {
         let x = self.get_var_or_direct_byte(PARAM_2);
         let y = self.get_var_or_direct_byte(PARAM_3);
 
+        if self.mp_leaving_live_room() {
+            return;
+        }
+
         let room = self.actors[a].room as i32;
         self.a_put_actor(a, x, y, room);
     }
@@ -1950,6 +1957,11 @@ impl Scumm {
             }
         }
 
+        // A room somebody is already in is not started a second time.
+        if self.mp_entering_live_room() && self.is_script_running(script) {
+            return;
+        }
+
         self.run_script(script, false, false, None, 0);
     }
 
@@ -1975,6 +1987,10 @@ impl Scumm {
             if script == mm_script(111) && self.is_script_running(mm_script(84)) {
                 return;
             }
+        }
+
+        if self.mp_leaving_live_room() {
+            return;
         }
 
         if script == 0 {
@@ -2044,6 +2060,10 @@ impl Scumm {
         let room = self.get_var_or_direct_byte(PARAM_2);
 
         let a = self.deref_actor(act);
+
+        if self.mp_leaving_live_room() {
+            return;
+        }
 
         self.actors[a].room = room as u8;
         if room == 0 {
@@ -2735,11 +2755,18 @@ impl Scumm {
     }
 
     pub fn o5_stop_music(&mut self) {
+        if self.mp_leaving_live_room() {
+            return;
+        }
         self.snd_stop_all_sounds();
     }
 
     pub fn o5_stop_sound(&mut self) {
         let sound = self.get_var_or_direct_byte(PARAM_1);
+
+        if self.mp_leaving_live_room() {
+            return;
+        }
 
         self.snd_stop_sound(sound);
     }

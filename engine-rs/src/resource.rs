@@ -1547,6 +1547,7 @@ impl Scumm {
             self.scumm_vars[self.var_new_room as usize] = room;
         }
 
+        self.mp_hand_over_room_scripts();
         self.run_exit_script();
 
         self.kill_scripts_and_resources();

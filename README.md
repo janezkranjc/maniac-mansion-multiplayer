@@ -169,6 +169,7 @@ Some checks, run from the repository root with both crates built:
 ```sh
 python3 tools/win_police.py     # plays the game through to one of its endings
 python3 tools/dupes_check.py    # several players on one kid
+python3 tools/timers_check.py   # a room keeps its pace as players come and go
 node tools/games_check.js       # needs a server: see the top of the file
 ```
 

@@ -73,6 +73,7 @@ const SCRIPT_ARRIVE: i32 = 131;
 const SCRIPT_VERBS: i32 = 164;
 
 const WIO_GLOBAL: u8 = 2;
+const WIO_ROOM: i32 = 1;
 const MAX_HELD_OBJECTS: usize = 1024;
 
 /// A thing whose owner was changed for the length of a turn.
@@ -212,6 +213,9 @@ pub struct Mp {
     package_h: i32,
     chain_parent: i32,
     owner: [i8; 80],
+    /// The room whose entry script set a script going (0: none). Such a
+    /// script is part of the room and goes on while anybody is in it.
+    script_room: [u8; 80],
     pub cur: i32,
     host: i32,
     /// Player whose cutscene everybody is currently watching, if any.
@@ -258,6 +262,7 @@ impl Mp {
             package_h: 0,
             chain_parent: -1,
             owner: [SHARED as i8; 80],
+            script_room: [0; 80],
             cur: SHARED,
             host: SHARED,
             director: SHARED,
@@ -351,6 +356,13 @@ impl Scumm {
         }
         let slot = slot as usize;
         let cur = self.mp.cur as i8;
+        self.mp.script_room[slot] = if where_ as i32 == WIO_ROOM && self.vm.slot[slot].number as i32 == K_SCRIPT_NUM_ENCD as i32 {
+            self.current_room
+        } else if parent_slot != 0xFF && parent_slot >= 0 && parent_slot != slot as i32 {
+            self.mp.script_room[parent_slot as usize]
+        } else {
+            0
+        };
         if self.mp.cur == SHARED {
             self.mp.owner[slot] = SHARED as i8;
         } else if where_ != WIO_GLOBAL {
@@ -631,6 +643,54 @@ impl Scumm {
             }
         }
         false
+    }
+
+    /// The first other player who looks at the given room.
+    fn mp_other_viewer(&self, room: i32) -> Option<usize> {
+        if room == 0 {
+            return None;
+        }
+        (0..K_MP_MAX_PLAYERS).find(|&i| i as i32 != self.mp.cur && self.mp.ctx[i].active && self.mp.ctx[i].current_room as i32 == room)
+    }
+
+    /// Whether the script running now is the entry script of a room that
+    /// somebody else is already in. What it would set going is going.
+    pub fn mp_entering_live_room(&self) -> bool {
+        self.current_script != 0xFF
+            && self.vm.slot[self.current_script as usize].where_ as i32 == WIO_ROOM
+            && self.vm.slot[self.current_script as usize].number as i32 == K_SCRIPT_NUM_ENCD as i32
+            && self.mp_room_visible_elsewhere(self.current_room as i32)
+    }
+
+    /// Whether the script running now is the exit script of a room that
+    /// somebody else stays in. The room is not to be shut down then: its
+    /// scripts and sounds go on and its creatures stay where they are.
+    pub fn mp_leaving_live_room(&self) -> bool {
+        self.current_script != 0xFF
+            && self.vm.slot[self.current_script as usize].where_ as i32 == WIO_ROOM
+            && self.vm.slot[self.current_script as usize].number as i32 == K_SCRIPT_NUM_EXCD as i32
+            && self.mp_room_visible_elsewhere(self.current_room as i32)
+    }
+
+    /// The current player is about to stop looking at the current room.
+    /// The room's own scripts that ran on this player's turns pass to
+    /// somebody who stays; a script sees the room of whoever runs it.
+    pub fn mp_hand_over_room_scripts(&mut self) {
+        let room = self.current_room;
+        let Some(heir) = self.mp_other_viewer(room as i32) else {
+            return;
+        };
+        for i in 0..self.vm.slot.len() {
+            let ss = &self.vm.slot[i];
+            if ss.status != SS_DEAD
+                && ss.where_ == WIO_GLOBAL
+                && self.mp.owner[i] as i32 == self.mp.cur
+                && self.mp.script_room[i] == room
+                && !is_interface_script(ss.number as i32)
+            {
+                self.mp.owner[i] = heir as i8;
+            }
+        }
     }
 
     pub fn mp_room_first_pass(&self) -> bool {
@@ -1518,6 +1578,7 @@ impl Scumm {
         self.unfreeze_scripts();
         self.stop_talk();
 
+        self.mp_hand_over_room_scripts();
         for i in 0..self.vm.slot.len() {
             if self.mp.owner[i] as i32 != player {
                 continue;
