@@ -41,6 +41,9 @@ pub struct Config {
     pub max_games: usize,
     /// A game nobody is connected to is closed after this long.
     pub empty_game: Duration,
+    /// A world that was played in starts over when nobody has had a kid
+    /// in it for this long.
+    pub reset_abandoned: Duration,
     /// Games one address may have open at once.
     pub max_games_per_address: usize,
     /// Somebody who only watches (the list of games, or a kid selection
@@ -87,6 +90,7 @@ impl Config {
             idle_kick: Duration::from_secs(env_num("IDLE_KICK_MINUTES", 10) * 60),
             max_games: env_num("MAX_GAMES", 6).max(1) as usize,
             empty_game: Duration::from_secs(env_num("EMPTY_GAME_SECONDS", env_num("EMPTY_GAME_MINUTES", 5) * 60)),
+            reset_abandoned: Duration::from_secs(env_num("RESET_ABANDONED_SECONDS", env_num("RESET_ABANDONED_MINUTES", 10).max(1) * 60)),
             max_games_per_address: env_num("MAX_GAMES_PER_ADDRESS", 2).max(1) as usize,
             watch_limit: Duration::from_secs(env_num("WATCH_LIMIT_SECONDS", env_num("WATCH_LIMIT_MINUTES", 30).max(1) * 60)),
             max_players_unlimited: env_num("MAX_PLAYERS_UNLIMITED", 32).clamp(1, 32) as usize,
@@ -194,6 +198,12 @@ impl Server {
         for g in &closed {
             log(&format!("game {} \"{}\" closed: nobody there", g.id, g.name));
             g.close();
+        }
+        let open: Vec<Arc<Game>> = self.games.lock().unwrap().clone();
+        for g in &open {
+            if g.restart_if_abandoned(config().reset_abandoned) {
+                log(&format!("game {} \"{}\": nobody has played for a while; starting the world over", g.id, g.name));
+            }
         }
         if !closed.is_empty() {
             self.hub_broadcast();

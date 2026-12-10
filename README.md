@@ -130,6 +130,7 @@ All settings are environment variables of the server.
 | `MAX_GAMES_PER_ADDRESS` | `2` | Games one address may have open at once |
 | `WATCH_LIMIT_MINUTES` | `30` | Somebody who only watches, without a kid, is disconnected after this long |
 | `EMPTY_GAME_MINUTES` | `5` | A game nobody is in is closed after this long |
+| `RESET_ABANDONED_MINUTES` | `10` | A world that was played in starts over when nobody has had a kid in it for this long |
 | `IDLE_KICK_MINUTES` | `10` | A player who does nothing gives their kid back |
 | `MAX_PLAYERS_UNLIMITED` | `32` | Players in a "several players per kid" game (at most 32) |
 

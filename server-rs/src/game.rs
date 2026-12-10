@@ -51,6 +51,10 @@ pub struct GameState {
     pub slots: Vec<Option<u64>>,
     pub members: HashMap<u64, Member>,
     pub empty_since: Option<Instant>,
+    /// Somebody has played in this world since it started.
+    pub played: bool,
+    /// Since when nobody has had a kid in it.
+    pub unplayed_since: Option<Instant>,
 }
 
 pub struct Game {
@@ -112,6 +116,8 @@ impl Game {
                 slots: vec![None; max_players],
                 members: HashMap::new(),
                 empty_since: Some(Instant::now()),
+                played: false,
+                unplayed_since: None,
             }),
         }
     }
@@ -288,6 +294,31 @@ impl Game {
         was_playing
     }
 
+    /// A world that was played in and then left alone starts over: the
+    /// next visitors should not find the doors open and the keys gone.
+    /// Returns true if it was restarted.
+    pub fn restart_if_abandoned(&self, after: Duration) -> bool {
+        let mut st = self.state.lock().unwrap();
+        if st.slots.iter().any(|s| s.is_some()) {
+            st.unplayed_since = None;
+            return false;
+        }
+        if !st.played {
+            return false;
+        }
+        let since = *st.unplayed_since.get_or_insert_with(Instant::now);
+        if since.elapsed() < after {
+            return false;
+        }
+        st.played = false;
+        st.unplayed_since = None;
+        // The engine's keeper starts a fresh one when this one is gone.
+        if let Some(e) = &st.engine {
+            unsafe { libc::kill(e.pid, libc::SIGKILL) };
+        }
+        true
+    }
+
     /// Whether this browser has a kid (or has asked for one).
     pub fn is_playing(&self, id: u64) -> bool {
         let st = self.state.lock().unwrap();
@@ -412,6 +443,8 @@ impl Game {
         let mut st = self.state.lock().unwrap();
         st.engine = Some(handle);
         st.ready = false;
+        st.played = false;
+        st.unplayed_since = None;
         st.palette = None;
         st.lobby_frame = None;
         st.portraits.clear();
@@ -547,6 +580,7 @@ impl Game {
                 if let Some(id) = member_id {
                     self.notify(st, id, "joined", kid, number);
                 }
+                st.played = true;
                 self.broadcast_lobby(st);
                 true
             }
