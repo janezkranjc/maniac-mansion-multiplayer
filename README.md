@@ -20,17 +20,68 @@ itself is not included**: you need your own copy of its data files.
 
 ## Run it with Docker
 
-```sh
-docker build -t mansion .
+A ready-made image is published at
+`ghcr.io/janezkranjc/maniac-mansion-multiplayer` (for x86-64 and ARM64). It
+contains the server and the engine, **not the game**: the container reads the
+game's files from `/game`, which you bind mount from a directory of your own.
 
-docker run --rm -p 8080:8080 \
-  -v "$PWD/mansiond:/game:ro" \
-  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-  mansion
+1. Put the game's files in a directory on the machine that will run it, for
+   example `/srv/mansion/game`, so that it holds `00.LFL`, `01.LFL`, ...
+   `53.LFL` directly (not in a subdirectory). The file names may be upper or
+   lower case. The container only reads them and runs as user 10001, so the
+   files must be readable by everybody (`chmod -R a+rX /srv/mansion/game`).
+
+2. Start it:
+
+   ```sh
+   docker run -d --name mansion --restart unless-stopped \
+     -p 8080:8080 \
+     -v /srv/mansion/game:/game:ro \
+     --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+     ghcr.io/janezkranjc/maniac-mansion-multiplayer:latest
+   ```
+
+   The part before the colon in `-v` is your directory; `/game` and `:ro`
+   (read-only) stay as they are.
+
+3. Open <http://localhost:8080> (or the machine's address). `docker logs
+   mansion` should end in "world ready". If it says the engine keeps
+   exiting, the files are not where the container looks for them or cannot
+   be read.
+
+With Docker Compose, use the `docker-compose.yml` in this repository: put the
+game's files in a `game` directory next to it and run `docker compose up -d`.
+
+```yaml
+services:
+  mansion:
+    image: ghcr.io/janezkranjc/maniac-mansion-multiplayer:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./game:/game:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
 ```
 
-Then open <http://localhost:8080>. The image does not contain the game; it
-reads it from the directory you mount at `/game`.
+Settings from the table below go under `environment:` (or `-e NAME=value`
+with `docker run`). To update: `docker compose pull && docker compose up -d`.
+
+Tags: `latest` follows the main branch; releases are tagged with their
+version (`1.2.3`, `1.2`).
+
+To build the image yourself instead:
+
+```sh
+docker build -t mansion .
+docker run --rm -p 8080:8080 -v "$PWD/mansiond:/game:ro" mansion
+```
 
 ## Run it from source
 

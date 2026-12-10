@@ -1,0 +1,26 @@
+# Maniac Mansion Multiplayer, from the published image.
+#
+# Put your own copy of the game's data files (00.LFL ... 53.LFL, enhanced DOS
+# version) in ./game next to this file, then:  docker compose up -d
+# and open http://localhost:8080
+
+services:
+  mansion:
+    image: ghcr.io/janezkranjc/maniac-mansion-multiplayer:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      # The game is not in the image; it is read from here.
+      - ./game:/game:ro
+    environment:
+      # Behind a reverse proxy that sets X-Forwarded-For:
+      # TRUST_PROXY: "1"
+      MAX_GAMES: "6"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
