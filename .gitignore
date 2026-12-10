@@ -1,0 +1,19 @@
+# The game's data files and anything taken from them (not ours to distribute).
+/mansiond/
+/dumps/*
+!/dumps/WINPATH.md
+!/dumps/WINPATH2.md
+/probe/
+
+# The engine is a ScummVM checkout with its own history (branch mansion-mp).
+/scummvm/
+/scummvm-tools/
+/build/
+
+# Build output and run state.
+/server-rs/target/
+node_modules/
+__pycache__/
+/server.log
+/server.pid
+.DS_Store

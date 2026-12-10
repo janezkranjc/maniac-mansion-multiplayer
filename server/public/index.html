@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maniac Mansion Multiplayer</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0b0b12;
+    --panel: #15151f;
+    --line: #2c2c3d;
+    --text: #d8d8e6;
+    --dim: #8a8aa0;
+    --accent: #55ffff;
+    --hot: #ff55ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  [hidden] { display: none !important; }
+
+  /* Games: pick a world or start one */
+  #hub {
+    width: 100%;
+    max-width: 560px;
+    padding: 24px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  #hub h1 { font-size: 20px; margin: 0; color: var(--accent); font-weight: normal; }
+  #hub h2 { font-size: 13px; margin: 0 0 8px; color: var(--dim); font-weight: normal; text-transform: uppercase; letter-spacing: 0.08em; }
+  #games { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  #games button {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: baseline;
+    font: inherit;
+    text-align: left;
+    padding: 9px 12px;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--line);
+    cursor: pointer;
+  }
+  #games button:hover, #games button:focus-visible { border-color: var(--hot); color: var(--hot); outline: none; }
+  #games .meta { color: var(--dim); font-size: 12px; white-space: nowrap; }
+  #games .empty { color: var(--dim); }
+  #create { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); background: var(--panel); }
+  #create .row { display: flex; gap: 8px; }
+  #create input[type=text] {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    color: var(--text);
+    background: #000;
+    border: 1px solid var(--line);
+    padding: 6px 8px;
+  }
+  #create input[type=text]:focus { outline: none; border-color: var(--hot); }
+  #create label.check { display: flex; gap: 8px; align-items: flex-start; color: var(--text); cursor: pointer; }
+  #create label.check small { display: block; color: var(--dim); }
+  #create button, #lobby-bar button {
+    font: inherit;
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--line);
+    padding: 5px 12px;
+    cursor: pointer;
+  }
+  #create button:hover:not(:disabled), #lobby-bar button:hover { border-color: var(--hot); color: var(--hot); }
+  #create button:disabled { color: var(--dim); cursor: not-allowed; }
+  #hub-status { min-height: 1.5em; color: var(--dim); }
+  #hub-status.error { color: #ff5555; }
+  #lobby-bar { display: flex; gap: 12px; align-items: center; color: var(--dim); font-size: 13px; }
+  #lobby-bar strong { color: var(--accent); font-weight: normal; }
+
+  /* Lobby: the game's own kid selection screen, drawn by the engine */
+  #lobby {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 12px;
+  }
+  #pick {
+    aspect-ratio: 4 / 3;
+    max-height: calc(100% - 120px);
+    max-width: 100%;
+    min-height: 0;
+    flex: 0 1 auto;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    background: #000;
+    touch-action: none;
+  }
+  #pick.can-join { cursor: pointer; }
+  #kids { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  #kids button {
+    font: inherit;
+    font-size: 13px;
+    padding: 3px 10px;
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--line);
+    cursor: pointer;
+  }
+  #kids button:hover:not(:disabled), #kids button:focus-visible, #kids button.hot {
+    border-color: var(--hot);
+    color: var(--hot);
+    outline: none;
+  }
+  #kids button:disabled { color: var(--dim); cursor: not-allowed; opacity: 0.55; text-decoration: line-through; }
+  #status { min-height: 1.5em; color: var(--dim); text-align: center; }
+  #status.error { color: #ff5555; }
+
+  /* Who came and went */
+  #notices {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    pointer-events: none;
+    z-index: 10;
+  }
+  #notices div {
+    padding: 4px 12px;
+    background: rgba(0, 0, 0, 0.8);
+    border: 1px solid var(--line);
+    color: var(--hot);
+    transition: opacity 0.6s;
+  }
+  #notices div.fading { opacity: 0; }
+
+  /* Game */
+  #game { width: 100%; height: 100%; display: flex; flex-direction: column; }
+  #stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #screen {
+    /* 320x200 was shown on a 4:3 display */
+    aspect-ratio: 4 / 3;
+    height: 100%;
+    max-width: 100%;
+    object-fit: contain;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    cursor: none;
+    touch-action: none;
+    background: #000;
+  }
+  #bar {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 12px;
+    border-top: 1px solid var(--line);
+    color: var(--dim);
+    font-size: 12px;
+  }
+  #bar button {
+    font: inherit;
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--line);
+    padding: 3px 10px;
+    cursor: pointer;
+  }
+  #bar .buttons { display: flex; gap: 8px; }
+  #bar button:hover { border-color: var(--hot); color: var(--hot); }
+  #say {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 12px;
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+  }
+  #say label { color: var(--accent); white-space: nowrap; }
+  #say input {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    color: var(--text);
+    background: #000;
+    border: 1px solid var(--line);
+    padding: 5px 8px;
+  }
+  #say input:focus { outline: none; border-color: var(--hot); }
+  #say button {
+    font: inherit;
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--line);
+    padding: 4px 10px;
+    cursor: pointer;
+  }
+  #say button:hover { border-color: var(--hot); color: var(--hot); }
+</style>
+</head>
+<body>
+  <main id="hub">
+    <h1>Maniac Mansion Multiplayer</h1>
+    <section>
+      <h2>Games</h2>
+      <ul id="games"></ul>
+    </section>
+    <section>
+      <h2>Start a game</h2>
+      <form id="create" autocomplete="off">
+        <div class="row">
+          <input id="create-name" type="text" maxlength="24" placeholder="Name of the game" aria-label="Name of the game" spellcheck="false">
+          <button type="submit" id="create-go">Start</button>
+        </div>
+        <label class="check">
+          <input id="create-dupes" type="checkbox">
+          <span>Several players per kid
+            <small>Any number of people can pick the same kid: Bernard, Bernard 2, Bernard 3… Each carries their own things.</small>
+          </span>
+        </label>
+      </form>
+    </section>
+    <div id="hub-status" role="status">Connecting…</div>
+  </main>
+
+  <main id="lobby" hidden>
+    <div id="lobby-bar">
+      <button id="to-games" type="button">← Games</button>
+      <span><strong id="game-name"></strong> <span id="game-mode"></span></span>
+    </div>
+    <canvas id="pick" width="320" height="200" aria-label="Kid selection screen"></canvas>
+    <div id="kids"></div>
+    <div id="status" role="status">Connecting…</div>
+  </main>
+
+  <div id="notices" role="status" aria-live="polite"></div>
+
+  <div id="game" hidden>
+    <div id="stage"><canvas id="screen" width="320" height="200"></canvas></div>
+    <form id="say" hidden autocomplete="off">
+      <label for="say-text">Say:</label>
+      <input id="say-text" type="text" maxlength="160" spellcheck="false">
+      <button type="submit">Say it</button>
+      <button type="button" id="say-cancel">Cancel</button>
+    </form>
+    <div id="bar">
+      <span id="who"></span>
+      <span>Talk lets your kid speak · . skips a line of dialogue</span>
+      <span class="buttons">
+        <button id="sound" type="button">Sound: on</button>
+        <button id="leave" type="button">Leave</button>
+      </span>
+    </div>
+  </div>
+
+  <script src="client.js"></script>
+</body>
+</html>

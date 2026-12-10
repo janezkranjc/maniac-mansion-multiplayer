@@ -1,0 +1,15 @@
+[package]
+name = "mansion-server"
+version = "0.2.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "signal"] }
+tokio-tungstenite = { version = "0.21", default-features = false, features = ["handshake"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+serde_json = "1"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
