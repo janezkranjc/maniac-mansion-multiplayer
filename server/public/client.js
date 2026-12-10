@@ -146,6 +146,8 @@
     playing = true;
     lobbyEl.hidden = true;
     gameEl.hidden = false;
+    sayForm.hidden = false;
+    sayText.value = '';
     whoEl.textContent = 'Playing as ' + (name || kidNames[kid] || 'kid ' + kid);
     indexed.fill(0);
     canvas.focus();
@@ -419,24 +421,25 @@
 
   // --- Talking -----------------------------------------------------------
 
+  // The line to say is always there while playing; the Talk verb (or a
+  // click) puts the cursor in it.
   function openSay() {
     sayForm.hidden = false;
-    sayText.value = '';
     sayText.focus();
   }
 
   function closeSay() {
-    sayForm.hidden = true;
     sayText.blur();
+    canvas.focus();
   }
 
   sayForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const text = sayText.value.trim();
     if (text && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'say', text }));
+    sayText.value = '';
     closeSay();
   });
-  document.getElementById('say-cancel').addEventListener('click', closeSay);
   sayText.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -447,7 +450,7 @@
   window.addEventListener('keydown', (e) => {
     if (!playing || e.ctrlKey || e.metaKey || e.altKey) return;
     // Typing a line to say is not game input.
-    if (!sayForm.hidden) return;
+    if (document.activeElement === sayText) return;
     let code = 0;
     if (e.key === '.') code = 46;
     else if (e.key.length === 1 && /[a-z]/i.test(e.key)) code = e.key.toLowerCase().charCodeAt(0);

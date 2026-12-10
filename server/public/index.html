@@ -263,13 +263,12 @@
     <div id="stage"><canvas id="screen" width="320" height="200"></canvas></div>
     <form id="say" hidden autocomplete="off">
       <label for="say-text">Say:</label>
-      <input id="say-text" type="text" maxlength="160" spellcheck="false">
+      <input id="say-text" type="text" maxlength="160" spellcheck="false" placeholder="Type a line for your kid to say, then press Enter">
       <button type="submit">Say it</button>
-      <button type="button" id="say-cancel">Cancel</button>
     </form>
     <div id="bar">
       <span id="who"></span>
-      <span>Talk lets your kid speak · . skips a line of dialogue</span>
+      <span>Esc leaves the line · . skips a line of dialogue</span>
       <span class="buttons">
         <button id="sound" type="button">Sound: on</button>
         <button id="leave" type="button">Leave</button>
