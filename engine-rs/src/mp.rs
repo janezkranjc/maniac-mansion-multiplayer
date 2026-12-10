@@ -74,6 +74,8 @@ const SCRIPT_VERBS: i32 = 164;
 
 const WIO_GLOBAL: u8 = 2;
 const WIO_ROOM: i32 = 1;
+const VERB_PICK_UP: i32 = 14;
+const USERSTATE_IFACE_SENTENCE: u16 = 0x20;
 const MAX_HELD_OBJECTS: usize = 1024;
 
 /// A thing whose owner was changed for the length of a turn.
@@ -137,7 +139,7 @@ pub struct MpContext {
 
     // Walking over to pick up the package of left-behind things
     pub want_package: bool,
-    pub package_hint: bool,
+    pub package_noun: bool,
 
     // A line the player typed for their kid to say
     pub pending_say: String,
@@ -177,7 +179,7 @@ impl MpContext {
             debug_script: 0,
             kid_room: 0,
             want_package: false,
-            package_hint: false,
+            package_noun: false,
             pending_say: String::new(),
             inventory_signature: 0,
         }
@@ -797,7 +799,7 @@ impl Scumm {
         c.heard_talk = false;
         c.pending_say.clear();
         c.want_package = false;
-        c.package_hint = false;
+        c.package_noun = false;
         c.inventory_signature = 0;
     }
 
@@ -2168,7 +2170,7 @@ impl Scumm {
 
             let ego_changed = old_ego != self.scumm_vars[self.var_ego as usize];
             self.handle_mouse_over(ego_changed);
-            self.mp_draw_package_hint(p);
+            self.mp_draw_package_sentence(p);
             self.update_palette();
         }
 
@@ -2420,11 +2422,14 @@ impl Scumm {
         x >= left - 2 && x < left + w + 2 && y >= top - 2 && y < top + h + 2
     }
 
-    /// Clicking the package walks the kid over to it; on arrival everything
-    /// in it goes to that kid.
+    /// The package is used the way things in the game are: a click on it
+    /// puts it in the sentence line after the chosen verb, and a second
+    /// click (on it or on the line) carries the sentence out. "Pick up"
+    /// walks the kid over, and on arrival everything in it goes to that kid.
     fn mp_handle_package(&mut self, p: usize) {
         if self.current_room as i32 != ROOM_OUTSIDE || self.mp_package_count() == 0 {
             self.mp.ctx[p].want_package = false;
+            self.mp_package_noun(p, false);
             return;
         }
 
@@ -2433,14 +2438,31 @@ impl Scumm {
         let clicked = (self.left_btn_pressed & 2) != 0;
 
         if clicked && self.user_put > 0 {
+            let noun = self.mp.ctx[p].package_noun;
+            let line = self.virtscr[2].topline as i32;
+            let on_line = self.mouse.y as i32 >= line && (self.mouse.y as i32) < line + 8;
             let over = self.mp_mouse_over_package();
-            self.mp.ctx[p].want_package = over;
-            if over {
+            self.mp.ctx[p].want_package = false;
+            if over && !noun {
                 // This click is ours, not the game's.
                 self.left_btn_pressed = 0;
+                self.scumm_vars[self.var_sentence_object1 as usize] = 0;
+                self.scumm_vars[self.var_sentence_object2 as usize] = 0;
+                self.scumm_vars[self.var_sentence_preposition as usize] = 0;
+                self.mp_package_noun(p, true);
+                return;
+            }
+            if noun && (over || on_line) {
+                self.left_btn_pressed = 0;
+                let verb = self.scumm_vars[self.var_sentence_verb as usize];
+                self.scumm_vars[self.var_sentence_verb as usize] = self.scumm_vars[self.var_backup_verb as usize];
+                self.mp_package_noun(p, false);
+                self.mp.ctx[p].want_package = verb == VERB_PICK_UP;
                 self.a_start_walk_actor(a, PACKAGE_X, PACKAGE_Y, -1);
                 return;
             }
+            // Any other click makes another sentence.
+            self.mp_package_noun(p, false);
         }
 
         if !self.mp.ctx[p].want_package || self.actors[a].moving != 0 {
@@ -2462,17 +2484,28 @@ impl Scumm {
         self.mp.ctx[p].pending_say = String::from("Somebody left their things here. Mine now.");
     }
 
-    /// Show what a click would do while the pointer is over the package.
-    fn mp_draw_package_hint(&mut self, p: usize) {
-        let over = self.current_room as i32 == ROOM_OUTSIDE && self.user_put > 0 && self.mp_package_count() > 0 && self.mp_mouse_over_package();
-        if over == self.mp.ctx[p].package_hint {
+    /// Put the package in the current player's sentence line, or take it out.
+    fn mp_package_noun(&mut self, p: usize, on: bool) {
+        if self.mp.ctx[p].package_noun == on {
             return;
         }
-        self.mp.ctx[p].package_hint = over;
-        if !over {
+        self.mp.ctx[p].package_noun = on;
+        if !on {
             self.draw_sentence();
+        }
+    }
+
+    /// The game draws its sentence line without the package: put it back.
+    fn mp_draw_package_sentence(&mut self, p: usize) {
+        if !self.mp.ctx[p].package_noun || self.user_put <= 0 || (self.user_state & USERSTATE_IFACE_SENTENCE) == 0 {
             return;
         }
+        let slot = self.get_verb_slot(self.scumm_vars[self.var_sentence_verb as usize], 0);
+        let mut text: Vec<u8> = match self.get_resource_address(RT_VERB, slot) {
+            Some(d) => d.iter().copied().take_while(|&c| c != 0).collect(),
+            None => return,
+        };
+        text.extend_from_slice(b" package\0");
 
         let (topline, w) = (self.virtscr[2].topline as i16, self.virtscr[2].w as i16);
         self.restore_background(Rect::new(0, topline, w - 1, topline + 8), 0);
@@ -2481,7 +2514,7 @@ impl Scumm {
         self.string[2].xpos = 0;
         self.string[2].right = w - 1;
         self.string[2].color = 13;
-        self.draw_string(2, b"Pick up package\0");
+        self.draw_string(2, &text);
     }
 
     fn mp_inventory_signature(&mut self) -> u32 {
