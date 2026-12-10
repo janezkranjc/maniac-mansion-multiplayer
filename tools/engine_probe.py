@@ -55,9 +55,27 @@ class Engine:
         with open(ini, "w") as f:
             f.write("[scummvm]\n\n[maniac]\nplatform=pc\ngameid=maniac\nlanguage=en\nextra=V2\n"
                     "path=%s\nengineid=scumm\n" % os.path.join(ROOT, "mansiond"))
+        # The engine takes the game's directory as its only argument.
+        # MANSION_REFERENCE=1 runs the ScummVM-based engine the port was
+        # made from instead (if it has been built in build/), for comparing.
+        engine = os.environ.get("MANSION_ENGINE") or os.path.join(ROOT, "engine-rs", "target", "release", "mansion-engine")
+        if os.environ.get("MANSION_REFERENCE"):
+            argv = [os.path.join(ROOT, "build", "scummvm"), "-c", ini, "maniac"]
+        else:
+            argv = [engine, os.path.join(ROOT, "mansiond")]
+        # Lock-step mode: the engine runs a tick only when told to, which
+        # makes a run repeatable. Every write is logged so that the same
+        # run can be fed to another engine, and what comes back is traced.
+        self.step = bool(os.environ.get("MANSION_STEP"))
+        self.outstanding = 0
+        self.cmdlog = open(os.environ["MANSION_CMDLOG"], "wb") if os.environ.get("MANSION_CMDLOG") else None
+        self.trace = open(os.environ["MANSION_TRACE"], "w") if os.environ.get("MANSION_TRACE") else None
+        if self.step:
+            env.update(MANSION_MP_STEP="1", MANSION_MP_DEBUG="1")
+            env.setdefault("MANSION_MP_SEED", "12345")
         self.p = subprocess.Popen(
-            [os.path.join(ROOT, "build", "scummvm"), "-c", ini, "maniac"],
-            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env=env, cwd=os.path.join(ROOT, "build"),
+            argv,
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env=env, cwd=ROOT,
             preexec_fn=to_fd3, close_fds=False)
         os.close(wfd)
         self.out = os.fdopen(rfd, "rb")
@@ -68,12 +86,28 @@ class Engine:
         self.audio = []   # (frame count, room, pcm bytes)
 
     def read(self):
-        hdr = self.out.read(4)
-        if len(hdr) < 4:
-            raise SystemExit("engine exited")
-        (n,) = struct.unpack("<I", hdr)
-        body = self.out.read(n)
-        t = body[0:1]
+        while True:
+            if self.step and self.outstanding == 0 and self.ready:
+                self.outstanding = 1
+                self.send(b"G\x01")
+            hdr = self.out.read(4)
+            if len(hdr) < 4:
+                raise SystemExit("engine exited")
+            (n,) = struct.unpack("<I", hdr)
+            body = self.out.read(n)
+            t = body[0:1]
+            if self.trace:
+                import hashlib
+                if t == b"E":
+                    self.trace.write("E %s\n" % body[1:].decode())
+                else:
+                    self.trace.write("%s %s %s\n" % (t.decode(), body[1:5].hex(), hashlib.sha1(body).hexdigest()[:16]))
+            if t == b"E" and body.startswith(b'E{"ev":"ready"'):
+                self.ready = True
+            if t == b"E" and body.startswith(b'E{"ev":"tick"'):
+                self.outstanding = 0
+                continue
+            break
         if t == b"E":
             print("event:", body[1:].decode())
             return "E", body[1:].decode()
@@ -87,7 +121,12 @@ class Engine:
             self.count += 1
         return t.decode(), None
 
+    ready = False
+
     def send(self, data):
+        if self.cmdlog:
+            self.cmdlog.write(struct.pack("<H", len(data)) + data)
+            self.cmdlog.flush()
         self.p.stdin.write(data)
         self.p.stdin.flush()
 

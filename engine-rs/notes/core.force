@@ -1,0 +1,14 @@
+# field | type (empty: as the modules say) | initial value (empty: as the modules say)
+charset_buffer|Vec<u8>|vec![0; 512]
+num_actors|u8|25
+string|Vec<StringTab>|(0..6).map(|_| StringTab::default()).collect()
+virtscr|Vec<VirtScreen>|
+actors||(0..25).map(Actor::new).collect()
+scumm_vars||vec![0; 800]
+text_surface||Surface::new()
+objs||Vec::new()
+last_wait_time|u32|0
+wait_fraction|f64|0.0
+var_last_sound||0xFF
+var_music_timer||0xFF
+num_sounds||0

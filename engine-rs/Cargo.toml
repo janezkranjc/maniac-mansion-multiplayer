@@ -1,0 +1,15 @@
+[package]
+name = "mansion-engine"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Shared-world engine for Maniac Mansion (enhanced, DOS): a Rust port of the parts of ScummVM's SCUMM engine the game needs"
+
+[[bin]]
+name = "mansion-engine"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+debug = 1
+overflow-checks = false

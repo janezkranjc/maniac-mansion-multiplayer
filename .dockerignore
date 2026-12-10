@@ -1,9 +1,9 @@
-# Only the engine source, the server and the page go into the build.
+# Only the engine, the server and the page go into the build.
 *
-!scummvm
+!engine-rs
 !server-rs
 !server/public
-scummvm/.git
+engine-rs/target
+engine-rs/notes
 server-rs/target
-**/*.o
 **/.DS_Store

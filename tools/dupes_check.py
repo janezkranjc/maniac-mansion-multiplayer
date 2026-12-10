@@ -89,17 +89,35 @@ shot(0, "dupes_bernard1_room1")
 wait(100)
 check("it stays his", 55 in query(0)["inv"] and 55 not in query(1)["inv"] and 55 not in query(2)["inv"])
 
-# Things can be handed to another kid and back.
+# Each of them is somebody else to the others: they can be told apart and
+# handed things one by one.
 e.send(struct.pack("<cBBBB", b"X", 3, 1, 40, 60))
 wait(30)
-sentence(0, 3, 55, 3, 300)
+e.send(struct.pack("<cBBBB", b"X", 1, 1, 36, 60))
+wait(60)
+
+
+def slot(viewer, other):
+    return query(viewer, 5, other, "slot")
+
+
+d0, d1, d2 = slot(3, 0), slot(3, 1), slot(3, 2)
+check("to Dave the two Bernards in the room are two different characters",
+      d0["value"] > 0 and d1["value"] > 0 and d0["value"] != d1["value"])
+check("they are called Bernard and Bernard 2", d0["name"] == "Bernard" and d1["name"] == "Bernard 2" and d2["name"] == "Bernard 3")
+check("each Bernard is himself in his own view", slot(0, 0)["value"] == 5 and slot(1, 1)["value"] == 5 and slot(2, 2)["value"] == 5)
+sentence(0, 3, 55, slot(0, 3)["value"], 300)
 check("Bernard gave Dave the key", 55 in query(3)["inv"] and all(55 not in query(p)["inv"] for p in range(3)))
+sentence(3, 3, 55, slot(3, 1)["value"], 300)
+check("Dave gave it to Bernard 2, not to Bernard", 55 in query(1)["inv"] and 55 not in query(0)["inv"] and 55 not in query(3)["inv"])
+sentence(1, 3, 55, slot(1, 0)["value"], 300)
+check("Bernard 2 gave it to Bernard", 55 in query(0)["inv"] and 55 not in query(1)["inv"])
+sentence(0, 3, 55, slot(0, 1)["value"], 300)
+check("and Bernard gave it back", 55 in query(1)["inv"] and 55 not in query(0)["inv"] and query(0, 2, 55, "obj")["owner"] == 5)
+shot(3, "dupes_dave_room1")
 e.send(struct.pack("<cB", b"L", 0))
 wait(40)
-e.send(struct.pack("<cBBBB", b"X", 1, 1, 45, 60))
-wait(30)
-sentence(3, 3, 55, 5, 300)
-check("Dave gave it to the Bernard next to him", 55 in query(1)["inv"] and 55 not in query(2)["inv"] and 55 not in query(3)["inv"])
+check("Bernard left; Bernard 2 keeps the key", 55 in query(1)["inv"])
 
 # One Bernard dies: the other carries on, and keeps what he carries.
 e.send(struct.pack("<cB", b"Z", 2))

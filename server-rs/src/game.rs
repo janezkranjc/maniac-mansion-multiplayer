@@ -526,6 +526,10 @@ impl Game {
                 m.joined = true;
                 m.prev = None;
                 m.last_input = Instant::now();
+                // The engine says which of the players of this kid this is.
+                if let Some(n) = ev.get("n").and_then(Value::as_u64) {
+                    m.number = n as usize;
+                }
                 let number = m.number;
                 send(m, Out::Text(json!({ "type": "joined", "kid": kid, "name": player_name(kid, number) }).to_string()));
                 if let Some(p) = palette {

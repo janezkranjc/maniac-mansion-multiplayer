@@ -28,8 +28,6 @@ pub struct Config {
     pub engine_cwd: String,
     /// Where the game's data files are.
     pub game_dir: String,
-    /// Where each engine's private configuration file is written.
-    pub run_dir: String,
     /// Extra origins allowed to open the WebSocket. The page's own host is
     /// always allowed.
     pub allowed_origins: Vec<String>,
@@ -58,17 +56,13 @@ fn env_num(name: &str, default: u64) -> u64 {
 impl Config {
     fn from_env() -> Config {
         let root = env_or("MANSION_ROOT", concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
-        let engine = env_or("MANSION_ENGINE", &format!("{root}/build/scummvm"));
+        let engine = env_or("MANSION_ENGINE", &format!("{root}/engine-rs/target/release/mansion-engine"));
         let engine_cwd = std::path::Path::new(&engine)
             .parent()
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|| ".".into());
         let game_dir = env_or("MANSION_GAME_DIR", &format!("{root}/mansiond"));
         let game_dir = std::fs::canonicalize(&game_dir).map(|p| p.to_string_lossy().into_owned()).unwrap_or(game_dir);
-        let run_dir = env_or(
-            "MANSION_RUN_DIR",
-            &format!("{}/mansion-{}", std::env::temp_dir().to_string_lossy().trim_end_matches('/'), std::process::id()),
-        );
         Config {
             // Listens on this machine only unless told otherwise; put a
             // TLS-terminating reverse proxy in front, or set HOST=0.0.0.0.
@@ -77,7 +71,6 @@ impl Config {
             engine,
             engine_cwd,
             game_dir,
-            run_dir,
             allowed_origins: env_or("ALLOWED_ORIGINS", "")
                 .split(',')
                 .map(|o| o.trim().to_ascii_lowercase())
@@ -200,8 +193,6 @@ impl Server {
         for g in self.games.lock().unwrap().iter() {
             g.close();
         }
-        // The engines' private configuration files.
-        let _ = std::fs::remove_dir_all(&config().run_dir);
     }
 }
 

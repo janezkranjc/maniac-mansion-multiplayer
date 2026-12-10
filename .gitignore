@@ -5,15 +5,18 @@
 !/dumps/WINPATH2.md
 /probe/
 
-# The engine is a ScummVM checkout with its own history (branch mansion-mp).
+# The ScummVM checkout the engine was ported from (only needed to compare
+# the port against it; its multiplayer changes are on branch mansion-mp).
 /scummvm/
 /scummvm-tools/
 /build/
 
 # Build output and run state.
 /server-rs/target/
+/engine-rs/target/
 node_modules/
 __pycache__/
 /server.log
+/traces/
 /server.pid
 .DS_Store

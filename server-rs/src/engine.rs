@@ -38,27 +38,8 @@ pub fn run(game: Arc<Game>, server: Arc<Server>) {
     });
 }
 
-/// Every engine gets a configuration file of its own. The engine rewrites
-/// its configuration when it exits, so sharing one between worlds loses it.
-fn write_engine_config(game: &Game) -> std::io::Result<String> {
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-    let cfg = config();
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&cfg.run_dir)?;
-    let path = format!("{}/{}.ini", cfg.run_dir, game.id);
-    let text = format!(
-        "[scummvm]\n\n[maniac]\nplatform=pc\ngameid=maniac\ndescription=Maniac Mansion (V2/DOS/English)\n\
-language=en\nextra=V2\npath={}\nengineid=scumm\n\
-guioptions=sndNoSpeech sndNoMIDI hercGreen hercAmber cga amiga gameOption2 gameOption4 gameOption7 gameOption9 midiPCSpk midiPCJr ega lang_English plat_pc\n",
-        cfg.game_dir
-    );
-    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path)?;
-    f.write_all(text.as_bytes())?;
-    Ok(path)
-}
-
 fn run_once(game: &Arc<Game>, server: &Arc<Server>) -> std::io::Result<()> {
     let cfg = config();
-    let engine_config = write_engine_config(game)?;
 
     // The engine writes its output to file descriptor 3.
     let mut fds = [0 as libc::c_int; 2];
@@ -72,7 +53,7 @@ fn run_once(game: &Arc<Game>, server: &Arc<Server>) -> std::io::Result<()> {
     }
 
     let mut cmd = Command::new(&cfg.engine);
-    cmd.args(["-c", &engine_config, "maniac"])
+    cmd.arg(&cfg.game_dir)
         .current_dir(&cfg.engine_cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -80,8 +61,7 @@ fn run_once(game: &Arc<Game>, server: &Arc<Server>) -> std::io::Result<()> {
         // The engine gets a minimal environment: nothing of the server's own
         // (secrets, and above all the switches that turn on its testing
         // commands).
-        .env_clear()
-        .env("MANSION_MP", "1");
+        .env_clear();
     if game.dupes {
         cmd.env("MANSION_MP_DUPES", "1");
     }
@@ -173,7 +153,6 @@ fn run_once(game: &Arc<Game>, server: &Arc<Server>) -> std::io::Result<()> {
         server.hub_broadcast();
     }
     let status = child.wait();
-    let _ = std::fs::remove_file(&engine_config);
     log(&format!(
         "game {}: engine exited ({})",
         game.id,
