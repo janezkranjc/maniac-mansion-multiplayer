@@ -36,6 +36,7 @@ pub fn clean_say(text: &str) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::with_capacity(MAX_SAY);
     let mut space = true; // also trims the start
     for ch in text.chars().take(4 * MAX_SAY) {
+        let ch = plain_letter(ch);
         let c = if (' '..='~').contains(&ch) && ch != '@' { ch as u8 } else { b' ' };
         if c == b' ' {
             if !space {
@@ -54,6 +55,16 @@ pub fn clean_say(text: &str) -> Vec<u8> {
         out.pop();
     }
     crate::profanity::censor(&out)
+}
+
+/// The game's font has no accented letters: write them without the accent.
+fn plain_letter(ch: char) -> char {
+    const FROM: &str = "čćšžđČĆŠŽĐáàâäãåéèêëíìîïóòôöõúùûüýÿñçÁÀÂÄÃÅÉÈÊËÍÌÎÏÓÒÔÖÕÚÙÛÜÝÑÇ";
+    const TO: &str = "ccszdCCSZDaaaaaaeeeeiiiiooooouuuuyyncAAAAAAEEEEIIIIOOOOOUUUUYNC";
+    match FROM.chars().position(|c| c == ch) {
+        Some(i) => TO.chars().nth(i).unwrap_or(' '),
+        None => ch,
+    }
 }
 
 /// A name for a game: printable ASCII, single spaces, at most 24 characters,
@@ -240,11 +251,13 @@ mod tests {
     fn say_is_cleaned() {
         assert_eq!(clean_say("  hi\u{0}\u{1}@@ there\n\r "), b"hi there".to_vec());
         assert_eq!(clean_say(&"x".repeat(900)).len(), MAX_SAY);
-        assert!(clean_say("\u{ff}\u{7f}").is_empty());
+        assert!(clean_say("\u{fe}\u{7f}\u{2603}").is_empty());
         assert_eq!(clean_name("<b>My   game</b> with a very long name indeed"), "<b>My game</b> with a ve");
         assert_eq!(clean_name("@@"), "A game");
         assert_eq!(clean_name("Shit happens"), "#$&* happens");
         assert_eq!(clean_say("oh fuck!"), b"oh #$&*!".to_vec());
+        assert_eq!(clean_say("Živjo, čaša šalice Đurđa"), b"Zivjo, casa salice Durda".to_vec());
+        assert_eq!(clean_say("ti pička"), b"ti #$&*!".to_vec());
     }
 
     #[test]
