@@ -158,7 +158,7 @@ impl Server {
     }
 
     /// Start a new game. Fails, saying why, when there are as many as allowed.
-    pub fn create_game(self: &Arc<Self>, name: &str, dupes: bool, permanent: bool, creator: &str) -> Result<Arc<Game>, &'static str> {
+    pub fn create_game(self: &Arc<Self>, name: &str, dupes: bool, permanent: bool, creator: &str, password: Option<String>) -> Result<Arc<Game>, &'static str> {
         let game = {
             let mut games = self.games.lock().unwrap();
             if games.len() >= config().max_games {
@@ -168,15 +168,16 @@ impl Server {
             if !permanent && games.iter().filter(|g| !g.permanent && g.creator == creator).count() >= config().max_games_per_address {
                 return Err("You have as many games open as one visitor may. Close one by leaving it empty for a while.");
             }
-            let game = Arc::new(Game::new(name, dupes, permanent, creator));
+            let game = Arc::new(Game::new(name, dupes, permanent, creator, password));
             games.push(game.clone());
             game
         };
         log(&format!(
-            "game {} \"{}\" created ({})",
+            "game {} \"{}\" created ({}{})",
             game.id,
             game.name,
-            if dupes { "several players per kid" } else { "one player per kid" }
+            if dupes { "several players per kid" } else { "one player per kid" },
+            if game.is_locked() { ", with a password" } else { "" }
         ));
         engine::run(game.clone(), self.clone());
         self.hub_broadcast();
@@ -241,7 +242,7 @@ async fn main() {
     log(&format!("listening on http://{}:{}", cfg.host, cfg.port));
 
     // One game is always there, so that a visitor has somewhere to go.
-    let _ = server.create_game("The Mansion", false, true, "");
+    let _ = server.create_game("The Mansion", false, true, "", None);
 
     {
         let server = server.clone();

@@ -67,6 +67,8 @@ pub struct Game {
     pub permanent: bool,
     /// The address that started it.
     pub creator: String,
+    /// Only those who know it may come in.
+    password: Option<String>,
     pub closed: AtomicBool,
     pub state: Mutex<GameState>,
 }
@@ -97,7 +99,7 @@ fn send(m: &Member, out: Out) -> bool {
 }
 
 impl Game {
-    pub fn new(name: &str, dupes: bool, permanent: bool, creator: &str) -> Game {
+    pub fn new(name: &str, dupes: bool, permanent: bool, creator: &str, password: Option<String>) -> Game {
         let max_players = if dupes { config().max_players_unlimited } else { KIDS.len() };
         Game {
             id: random_id(),
@@ -106,6 +108,7 @@ impl Game {
             max_players,
             permanent,
             creator: creator.to_string(),
+            password,
             closed: AtomicBool::new(false),
             state: Mutex::new(GameState {
                 engine: None,
@@ -122,6 +125,21 @@ impl Game {
         }
     }
 
+    pub fn is_locked(&self) -> bool {
+        self.password.is_some()
+    }
+
+    /// Whether `tried` is the password. Takes as long whatever it is.
+    pub fn opens_with(&self, tried: &str) -> bool {
+        let Some(pw) = &self.password else { return true };
+        let (a, b) = (pw.as_bytes(), tried.trim().as_bytes());
+        let mut diff = a.len() ^ b.len();
+        for i in 0..a.len().max(b.len()) {
+            diff |= (a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0)) as usize;
+        }
+        diff == 0
+    }
+
     pub fn is_closed(&self) -> bool {
         self.closed.load(Ordering::SeqCst)
     }
@@ -133,6 +151,7 @@ impl Game {
             "id": self.id,
             "name": self.name,
             "dupes": self.dupes,
+            "locked": self.is_locked(),
             "players": st.slots.iter().filter(|s| s.is_some()).count(),
             "max": self.max_players,
         })

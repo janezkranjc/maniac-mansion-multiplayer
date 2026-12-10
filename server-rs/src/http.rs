@@ -17,7 +17,7 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::WebSocketStream;
 
 use crate::game::Game;
-use crate::proto::clean_name;
+use crate::proto::{clean_name, clean_password};
 use crate::{config, log, Out, Server};
 
 // Only these files are served; nothing else on disk is reachable.
@@ -44,6 +44,8 @@ const MSG_PER_SECOND: f64 = 60.0; // sustained (the page sends ~20 mouse updates
 const JOIN_INTERVAL: Duration = Duration::from_millis(1500);
 const SAY_INTERVAL: Duration = Duration::from_millis(1500);
 const CREATE_INTERVAL: Duration = Duration::from_secs(10);
+/// After a wrong password, the next try waits this long.
+const UNLOCK_INTERVAL: Duration = Duration::from_secs(2);
 const PING_INTERVAL: Duration = Duration::from_secs(30);
 /// Messages waiting to go out to one browser; beyond this, frames are skipped.
 const OUT_QUEUE: usize = 48;
@@ -224,6 +226,7 @@ struct Conn {
     last_join: Option<Instant>,
     last_say: Option<Instant>,
     last_create: Option<Instant>,
+    last_wrong_password: Option<Instant>,
 }
 
 impl Conn {
@@ -271,7 +274,25 @@ impl Conn {
             "enter" => {
                 let Some(id) = msg.get("game").and_then(Value::as_str) else { return };
                 match server.find_game(id) {
-                    Some(g) if !g.is_closed() => self.to_game(server, g),
+                    Some(g) if !g.is_closed() => {
+                        if g.is_locked() {
+                            let tried = msg.get("password").and_then(Value::as_str).unwrap_or("");
+                            if tried.trim().is_empty() {
+                                self.send_json(serde_json::json!({ "type": "locked", "game": g.id }));
+                                return;
+                            }
+                            if too_soon(self.last_wrong_password, UNLOCK_INTERVAL) {
+                                self.send_json(serde_json::json!({ "type": "locked", "game": g.id, "reason": "Wait a moment before trying again." }));
+                                return;
+                            }
+                            if !g.opens_with(tried) {
+                                self.last_wrong_password = Some(now);
+                                self.send_json(serde_json::json!({ "type": "locked", "game": g.id, "reason": "That is not the password." }));
+                                return;
+                            }
+                        }
+                        self.to_game(server, g)
+                    }
                     _ => self.send_json(serde_json::json!({ "type": "error", "reason": "That game is no longer there." })),
                 }
             }
@@ -282,7 +303,8 @@ impl Conn {
                 }
                 let name = clean_name(msg.get("name").and_then(Value::as_str).unwrap_or(""));
                 let dupes = msg.get("dupes").and_then(Value::as_bool).unwrap_or(false);
-                match server.create_game(&name, dupes, false, &self.ip) {
+                let password = clean_password(msg.get("password").and_then(Value::as_str).unwrap_or(""));
+                match server.create_game(&name, dupes, false, &self.ip, password) {
                     Ok(g) => {
                         self.last_create = Some(now);
                         self.to_game(server, g);
@@ -340,6 +362,7 @@ async fn connection(server: &Arc<Server>, stream: TcpStream, ip: &str, start_in_
         last_join: None,
         last_say: None,
         last_create: None,
+        last_wrong_password: None,
     };
 
     match server.default_game() {

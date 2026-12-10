@@ -101,7 +101,8 @@ both next to `server-rs/`, so if you keep that layout no settings are needed.
 ## Playing
 
 - The first page lists the games. Join the standing one, or start your own
-  and choose whether several players may pick the same kid.
+  and choose whether several players may pick the same kid. A game started
+  with a password (shown with a lock) lets in only those who type it.
 - Pick a kid. You arrive in front of the mansion.
 - It plays like the original: click a verb, then a thing. A sentence needs a
   second click to be carried out.

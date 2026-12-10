@@ -14,6 +14,7 @@
   const createForm = document.getElementById('create');
   const createName = document.getElementById('create-name');
   const createDupes = document.getElementById('create-dupes');
+  const createPassword = document.getElementById('create-password');
   const createGo = document.getElementById('create-go');
   const gameNameEl = document.getElementById('game-name');
   const gameModeEl = document.getElementById('game-mode');
@@ -100,9 +101,53 @@
     if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
   }
 
+  // A locked game asks for its password under its entry in the list. The
+  // list is redrawn whenever it changes, so what was typed is kept here.
+  let unlocking = null; // { id, value, focused }
+
+  function unlockForm(g) {
+    const form = document.createElement('form');
+    form.className = 'unlock';
+    form.autocomplete = 'off';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 32;
+    input.placeholder = 'Password';
+    input.setAttribute('aria-label', 'Password for ' + g.name);
+    input.spellcheck = false;
+    input.autocapitalize = 'off';
+    input.value = unlocking.value;
+    input.addEventListener('input', () => { unlocking.value = input.value; });
+    input.addEventListener('focus', () => { unlocking.focused = true; });
+    input.addEventListener('blur', () => { unlocking.focused = false; });
+    const go = document.createElement('button');
+    go.type = 'submit';
+    go.textContent = 'Enter';
+    form.append(input, go);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      unlockAudio();
+      send({ type: 'enter', game: g.id, password: input.value });
+    });
+    if (unlocking.focused) setTimeout(() => input.focus(), 0);
+    return form;
+  }
+
+  function askPassword(id, reason) {
+    if (!unlocking || unlocking.id !== id) unlocking = { id, value: '', focused: true };
+    else unlocking.focused = true;
+    if (lastGames) renderGames(lastGames);
+    if (reason) setHubStatus(reason, true);
+    else setHubStatus('That game has a password.');
+  }
+
+  let lastGames = null;
+
   // The list of games; names are other people's text, so only textContent.
   function renderGames(msg) {
+    lastGames = msg;
     gamesEl.textContent = '';
+    if (unlocking && !msg.games.some((g) => g.id === unlocking.id)) unlocking = null;
     for (const g of msg.games) {
       const li = document.createElement('li');
       const b = document.createElement('button');
@@ -111,13 +156,15 @@
       name.textContent = g.name;
       const meta = document.createElement('span');
       meta.className = 'meta';
-      meta.textContent = g.players + ' / ' + g.max + ' playing · ' + (g.dupes ? 'several per kid' : 'one per kid');
+      meta.textContent = (g.locked ? '🔒 ' : '') + g.players + ' / ' + g.max + ' playing · ' + (g.dupes ? 'several per kid' : 'one per kid');
       b.append(name, meta);
       b.addEventListener('click', () => {
         unlockAudio();
-        send({ type: 'enter', game: g.id });
+        if (g.locked) askPassword(g.id);
+        else send({ type: 'enter', game: g.id });
       });
       li.append(b);
+      if (g.locked && unlocking && unlocking.id === g.id) li.append(unlockForm(g));
       gamesEl.append(li);
     }
     if (!msg.games.length) {
@@ -135,7 +182,7 @@
     e.preventDefault();
     unlockAudio();
     setHubStatus('Starting a new world…');
-    send({ type: 'create', name: createName.value, dupes: createDupes.checked });
+    send({ type: 'create', name: createName.value, dupes: createDupes.checked, password: createPassword.value });
   });
   document.getElementById('to-games').addEventListener('click', () => {
     send({ type: 'games' });
@@ -485,8 +532,12 @@
             showHub();
             renderGames(msg);
           }
+        } else if (msg.type === 'locked') {
+          askPassword(msg.game, msg.reason);
         } else if (msg.type === 'entered') {
           inGame = true;
+          unlocking = null;
+          createPassword.value = '';
           hubStatusEl.classList.remove('error');
           setStatus('');
           showLobby();

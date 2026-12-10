@@ -57,6 +57,19 @@
   #games button:hover, #games button:focus-visible { border-color: var(--hot); color: var(--hot); outline: none; }
   #games .meta { color: var(--dim); font-size: 12px; white-space: nowrap; }
   #games .empty { color: var(--dim); }
+  #games form.unlock { display: flex; gap: 8px; margin-top: 6px; }
+  #games form.unlock input {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    color: var(--text);
+    background: #000;
+    border: 1px solid var(--line);
+    padding: 6px 8px;
+  }
+  #games form.unlock input:focus { outline: none; border-color: var(--hot); }
+  #games form.unlock button { width: auto; padding: 6px 12px; }
+  #create small.hint { color: var(--dim); margin-top: -4px; }
   #create { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); background: var(--panel); }
   #create .row { display: flex; gap: 8px; }
   #create input[type=text] {
@@ -236,6 +249,10 @@
           <input id="create-name" type="text" maxlength="24" placeholder="Name of the game" aria-label="Name of the game" spellcheck="false">
           <button type="submit" id="create-go">Start</button>
         </div>
+        <div class="row">
+          <input id="create-password" type="text" maxlength="32" placeholder="Password (optional)" aria-label="Password (optional)" spellcheck="false" autocapitalize="off">
+        </div>
+        <small class="hint">With a password, only people you tell it to can come in.</small>
         <label class="check">
           <input id="create-dupes" type="checkbox">
           <span>Several players per kid

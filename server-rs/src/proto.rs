@@ -57,6 +57,17 @@ pub fn clean_say(text: &str) -> Vec<u8> {
     crate::profanity::censor(&out)
 }
 
+/// A game's password: as typed, without spaces around it, at most 32
+/// characters. None when there is none.
+pub fn clean_password(text: &str) -> Option<String> {
+    let pw: String = text.trim().chars().filter(|c| !c.is_control()).take(32).collect();
+    if pw.is_empty() {
+        None
+    } else {
+        Some(pw)
+    }
+}
+
 /// The game's font has no accented letters: write them without the accent.
 fn plain_letter(ch: char) -> char {
     const FROM: &str = "čćšžđČĆŠŽĐáàâäãåéèêëíìîïóòôöõúùûüýÿñçÁÀÂÄÃÅÉÈÊËÍÌÎÏÓÒÔÖÕÚÙÛÜÝÑÇ";
@@ -254,6 +265,9 @@ mod tests {
         assert!(clean_say("\u{fe}\u{7f}\u{2603}").is_empty());
         assert_eq!(clean_name("<b>My   game</b> with a very long name indeed"), "<b>My game</b> with a ve");
         assert_eq!(clean_name("@@"), "A game");
+        assert_eq!(clean_password("  "), None);
+        assert_eq!(clean_password(" Tentacle 2! "), Some("Tentacle 2!".to_string()));
+        assert_eq!(clean_password(&"x".repeat(50)).unwrap().len(), 32);
         assert_eq!(clean_name("Shit happens"), "#$&* happens");
         assert_eq!(clean_say("oh fuck!"), b"oh #$&*!".to_vec());
         assert_eq!(clean_say("Živjo, čaša šalice Đurđa"), b"Zivjo, casa salice Durda".to_vec());
