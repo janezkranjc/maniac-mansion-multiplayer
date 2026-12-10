@@ -106,6 +106,9 @@ class Engine:
                 self.ready = True
             if t == b"E" and body.startswith(b'E{"ev":"tick"'):
                 self.outstanding = 0
+                if self.on_tick:
+                    self.on_tick()
+                    return "T", None
                 continue
             break
         if t == b"E":
@@ -122,6 +125,7 @@ class Engine:
         return t.decode(), None
 
     ready = False
+    on_tick = None   # called after every tick of a lock-step run
 
     def send(self, data):
         if self.cmdlog:

@@ -41,6 +41,11 @@ pub struct Config {
     pub max_games: usize,
     /// A game nobody is connected to is closed after this long.
     pub empty_game: Duration,
+    /// Games one address may have open at once.
+    pub max_games_per_address: usize,
+    /// Somebody who only watches (the list of games, or a kid selection
+    /// screen) is disconnected after this long.
+    pub watch_limit: Duration,
     /// Players in a game where several may play the same kid.
     pub max_players_unlimited: usize,
 }
@@ -82,6 +87,8 @@ impl Config {
             idle_kick: Duration::from_secs(env_num("IDLE_KICK_MINUTES", 10) * 60),
             max_games: env_num("MAX_GAMES", 6).max(1) as usize,
             empty_game: Duration::from_secs(env_num("EMPTY_GAME_SECONDS", env_num("EMPTY_GAME_MINUTES", 5) * 60)),
+            max_games_per_address: env_num("MAX_GAMES_PER_ADDRESS", 2).max(1) as usize,
+            watch_limit: Duration::from_secs(env_num("WATCH_LIMIT_SECONDS", env_num("WATCH_LIMIT_MINUTES", 30).max(1) * 60)),
             max_players_unlimited: env_num("MAX_PLAYERS_UNLIMITED", 32).clamp(1, 32) as usize,
         }
     }
@@ -145,14 +152,18 @@ impl Server {
         }
     }
 
-    /// Start a new game. Fails when there are as many as allowed.
-    pub fn create_game(self: &Arc<Self>, name: &str, dupes: bool, permanent: bool) -> Option<Arc<Game>> {
+    /// Start a new game. Fails, saying why, when there are as many as allowed.
+    pub fn create_game(self: &Arc<Self>, name: &str, dupes: bool, permanent: bool, creator: &str) -> Result<Arc<Game>, &'static str> {
         let game = {
             let mut games = self.games.lock().unwrap();
             if games.len() >= config().max_games {
-                return None;
+                return Err("There are as many games as this server allows.");
             }
-            let game = Arc::new(Game::new(name, dupes, permanent));
+            // One visitor must not be able to use up all the games.
+            if !permanent && games.iter().filter(|g| !g.permanent && g.creator == creator).count() >= config().max_games_per_address {
+                return Err("You have as many games open as one visitor may. Close one by leaving it empty for a while.");
+            }
+            let game = Arc::new(Game::new(name, dupes, permanent, creator));
             games.push(game.clone());
             game
         };
@@ -164,7 +175,7 @@ impl Server {
         ));
         engine::run(game.clone(), self.clone());
         self.hub_broadcast();
-        Some(game)
+        Ok(game)
     }
 
     /// Close games that have stood empty for a while.
@@ -219,7 +230,7 @@ async fn main() {
     log(&format!("listening on http://{}:{}", cfg.host, cfg.port));
 
     // One game is always there, so that a visitor has somewhere to go.
-    server.create_game("The Mansion", false, true);
+    let _ = server.create_game("The Mansion", false, true, "");
 
     {
         let server = server.clone();

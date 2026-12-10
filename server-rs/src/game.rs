@@ -61,6 +61,8 @@ pub struct Game {
     pub max_players: usize,
     /// Never closed for being empty.
     pub permanent: bool,
+    /// The address that started it.
+    pub creator: String,
     pub closed: AtomicBool,
     pub state: Mutex<GameState>,
 }
@@ -91,7 +93,7 @@ fn send(m: &Member, out: Out) -> bool {
 }
 
 impl Game {
-    pub fn new(name: &str, dupes: bool, permanent: bool) -> Game {
+    pub fn new(name: &str, dupes: bool, permanent: bool, creator: &str) -> Game {
         let max_players = if dupes { config().max_players_unlimited } else { KIDS.len() };
         Game {
             id: random_id(),
@@ -99,6 +101,7 @@ impl Game {
             dupes,
             max_players,
             permanent,
+            creator: creator.to_string(),
             closed: AtomicBool::new(false),
             state: Mutex::new(GameState {
                 engine: None,
@@ -283,6 +286,12 @@ impl Game {
             self.send_lobby(&st, m);
         }
         was_playing
+    }
+
+    /// Whether this browser has a kid (or has asked for one).
+    pub fn is_playing(&self, id: u64) -> bool {
+        let st = self.state.lock().unwrap();
+        st.members.get(&id).map(|m| m.player.is_some()).unwrap_or(false)
     }
 
     /// Whether a request for a kid would be looked at at all.

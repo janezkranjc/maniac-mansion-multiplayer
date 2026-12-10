@@ -218,6 +218,7 @@ async fn upgrade(server: Arc<Server>, mut stream: TcpStream, addr: SocketAddr, r
 /// Where one browser is: on the list of games, or in a game.
 struct Conn {
     id: u64,
+    ip: String,
     tx: crate::Tx,
     game: Option<Arc<Game>>,
     last_join: Option<Instant>,
@@ -281,12 +282,12 @@ impl Conn {
                 }
                 let name = clean_name(msg.get("name").and_then(Value::as_str).unwrap_or(""));
                 let dupes = msg.get("dupes").and_then(Value::as_bool).unwrap_or(false);
-                match server.create_game(&name, dupes, false) {
-                    Some(g) => {
+                match server.create_game(&name, dupes, false, &self.ip) {
+                    Ok(g) => {
                         self.last_create = Some(now);
                         self.to_game(server, g);
                     }
-                    None => self.send_json(serde_json::json!({ "type": "error", "reason": "There are as many games as this server allows." })),
+                    Err(reason) => self.send_json(serde_json::json!({ "type": "error", "reason": reason })),
                 }
             }
             "join" => {
@@ -333,6 +334,7 @@ async fn connection(server: &Arc<Server>, stream: TcpStream, ip: &str, start_in_
     let (tx, mut rx) = mpsc::channel::<Out>(OUT_QUEUE);
     let mut conn = Conn {
         id: server.next_id.fetch_add(1, Ordering::SeqCst),
+        ip: ip.to_string(),
         tx,
         game: None,
         last_join: None,
@@ -348,6 +350,9 @@ async fn connection(server: &Arc<Server>, stream: TcpStream, ip: &str, start_in_
     let mut tokens = MSG_BURST;
     let mut token_time = Instant::now();
     let mut alive = true;
+    // When this browser last had a kid; somebody who only watches does not
+    // get to hold a connection for ever.
+    let mut last_played = Instant::now();
     let mut ping = tokio::time::interval(PING_INTERVAL);
     ping.tick().await;
 
@@ -436,6 +441,12 @@ async fn connection(server: &Arc<Server>, stream: TcpStream, ip: &str, start_in_
                     } else if g.kick_if_idle(conn.id) {
                         server.hub_broadcast();
                     }
+                }
+                if conn.game.as_ref().map(|g| g.is_playing(conn.id)).unwrap_or(false) {
+                    last_played = Instant::now();
+                } else if last_played.elapsed() > config().watch_limit {
+                    let _ = tokio::time::timeout(Duration::from_secs(1), sink.send(close(1001, "Watched for too long"))).await;
+                    break;
                 }
             }
         }

@@ -20,3 +20,4 @@ __pycache__/
 /traces/
 /server.pid
 .DS_Store
+/showcase.mp4

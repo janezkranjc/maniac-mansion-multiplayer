@@ -127,6 +127,8 @@ All settings are environment variables of the server.
 | `MAX_CONNECTIONS` | `64` | Browsers connected at once |
 | `MAX_CONNECTIONS_PER_IP` | `8` | ... from one address |
 | `MAX_GAMES` | `6` | Games open at once, the standing one included |
+| `MAX_GAMES_PER_ADDRESS` | `2` | Games one address may have open at once |
+| `WATCH_LIMIT_MINUTES` | `30` | Somebody who only watches, without a kid, is disconnected after this long |
 | `EMPTY_GAME_MINUTES` | `5` | A game nobody is in is closed after this long |
 | `IDLE_KICK_MINUTES` | `10` | A player who does nothing gives their kid back |
 | `MAX_PLAYERS_UNLIMITED` | `32` | Players in a "several players per kid" game (at most 32) |
@@ -138,6 +140,9 @@ All settings are environment variables of the server.
   `TRUST_PROXY=1` so that the per-address limits see the real addresses.
 - Outside Docker it listens on `127.0.0.1` only unless you set `HOST`.
 - There are no accounts: anybody who can reach the page can play.
+- Have the proxy send a `Strict-Transport-Security` header; the server cannot
+  know it is behind TLS.
+- `node tools/live_check.js <host>` checks a deployed server from outside.
 - The server streams the game's pictures and sound to whoever connects.
   Whether you may do that publicly with your copy of the game is for you to
   find out; the game belongs to its rights holders.
