@@ -109,6 +109,8 @@ both next to `server-rs/`, so if you keep that layout no settings are needed.
 - **Talk** lets your kid say a line you type; the others in the room see it.
   Swear words, there and in game names, come out as `#$&*!`.
 - `.` skips a line of dialogue. The **Sound** button switches sound on and off.
+- On a phone or tablet, tap where you would click; **Skip line** stands in
+  for `.`.
 - Cutscenes are watched by everybody in the game.
 - When a player leaves or their kid dies, what they carried waits in a
   package in front of the mansion for anybody to pick up.
@@ -173,6 +175,7 @@ python3 tools/win_police.py     # plays the game through to one of its endings
 python3 tools/dupes_check.py    # several players on one kid
 python3 tools/timers_check.py   # a room keeps its pace as players come and go
 node tools/games_check.js       # needs a server: see the top of the file
+node tools/mobile_check.js      # on a phone, taps land where the finger is (needs a server)
 ```
 
 ## Licence

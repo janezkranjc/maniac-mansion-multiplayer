@@ -506,6 +506,11 @@
     ws.send(new Uint8Array([2, code]));
   });
 
+  // On a phone there is no '.' key to skip a line of dialogue.
+  document.getElementById('skip').addEventListener('click', () => {
+    if (playing && ws && ws.readyState === 1) ws.send(new Uint8Array([2, 46]));
+  });
+
   document.getElementById('leave').addEventListener('click', () => {
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'leave' }));
     setStatus('');

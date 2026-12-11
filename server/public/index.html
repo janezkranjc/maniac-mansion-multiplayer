@@ -18,13 +18,15 @@
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body {
+    height: 100dvh;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
     background: var(--bg);
     color: var(--text);
     font: 15px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
   }
   [hidden] { display: none !important; }
 
@@ -32,6 +34,7 @@
   #hub {
     width: 100%;
     max-width: 560px;
+    margin: auto 0;   /* centred, but scrolls from the top when it does not fit */
     padding: 24px 16px;
     display: flex;
     flex-direction: column;
@@ -110,13 +113,22 @@
     gap: 10px;
     padding: 12px;
   }
-  #pick {
-    aspect-ratio: 4 / 3;
-    max-height: calc(100% - 120px);
-    max-width: 100%;
+  /* The game's 320x200 was shown on a 4:3 display: both screens are drawn
+     4:3, as large as fits, and never distorted. */
+  #pick-stage, #stage {
+    flex: 1;
     min-height: 0;
-    flex: 0 1 auto;
-    height: 100%;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    container-type: size;
+  }
+  #pick, #screen {
+    width: min(100cqw, 100cqh * 4 / 3);
+    height: min(100cqh, 100cqw * 3 / 4);
+  }
+  #pick {
     image-rendering: pixelated;
     image-rendering: crisp-edges;
     background: #000;
@@ -166,19 +178,7 @@
 
   /* Game */
   #game { width: 100%; height: 100%; display: flex; flex-direction: column; }
-  #stage {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
   #screen {
-    /* 320x200 was shown on a 4:3 display */
-    aspect-ratio: 4 / 3;
-    height: 100%;
-    max-width: 100%;
-    object-fit: contain;
     image-rendering: pixelated;
     image-rendering: crisp-edges;
     cursor: none;
@@ -233,6 +233,17 @@
     cursor: pointer;
   }
   #say button:hover { border-color: var(--hot); color: var(--hot); }
+  #skip { display: none; }
+
+  /* Phones and tablets: no keyboard shortcuts to show, a button to skip
+     dialogue instead, and text big enough that Safari does not zoom in on
+     it when it is typed in. */
+  @media (pointer: coarse) {
+    #bar .keys { display: none; }
+    #skip { display: inline-block; }
+    #say input, #create input[type=text], #games form.unlock input { font-size: 16px; }
+    #bar button { padding: 6px 12px; }
+  }
 </style>
 </head>
 <body>
@@ -269,7 +280,7 @@
       <button id="to-games" type="button">← Games</button>
       <span><strong id="game-name"></strong> <span id="game-mode"></span></span>
     </div>
-    <canvas id="pick" width="320" height="200" aria-label="Kid selection screen"></canvas>
+    <div id="pick-stage"><canvas id="pick" width="320" height="200" aria-label="Kid selection screen"></canvas></div>
     <div id="kids"></div>
     <div id="status" role="status">Connecting…</div>
   </main>
@@ -285,8 +296,9 @@
     </form>
     <div id="bar">
       <span id="who"></span>
-      <span>Esc leaves the line · . skips a line of dialogue</span>
+      <span class="keys">Esc leaves the line · . skips a line of dialogue</span>
       <span class="buttons">
+        <button id="skip" type="button">Skip line</button>
         <button id="sound" type="button">Sound: on</button>
         <button id="leave" type="button">Leave</button>
       </span>
