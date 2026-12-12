@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The package of left things is picked up the way things in the game are:
-choose "Pick up", click the package, click it again."""
+choose "Pick up" (or "Open"), click the package, click it again."""
 import json
 import os
 import struct
@@ -13,7 +13,8 @@ from engine_probe import Engine, png, ROOT  # noqa: E402
 
 KEY = 55
 PACKAGE = 12          # the owner number of things in the package
-PICK_UP = (140, 163)  # the verb, on the screen
+PICK_UP = (140, 163)  # the verbs, on the screen
+OPEN = (70, 155)
 SENTENCE_LINE = (100, 148)
 
 
@@ -112,6 +113,16 @@ r.click(1, PICK_UP)
 r.click(1, PACKAGE_AT)
 r.click(1, SENTENCE_LINE, 250)
 check("a click on the sentence line carries it out too", r.has_key())
+r.e.p.kill()
+
+# Opening it does the same.
+r = Run()
+r.setup()
+r.click(1, OPEN)
+r.click(1, PACKAGE_AT)
+r.shot(1, "package_open")
+r.click(1, PACKAGE_AT, 250)
+check("opening it takes what is in it too", r.has_key())
 r.e.p.kill()
 
 # Clicking something else in between drops the package from the sentence.

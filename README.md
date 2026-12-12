@@ -113,7 +113,7 @@ both next to `server-rs/`, so if you keep that layout no settings are needed.
   for `.`.
 - Cutscenes are watched by everybody in the game.
 - When a player leaves or their kid dies, what they carried waits in a
-  package in front of the mansion for anybody to pick up.
+  package in front of the mansion for anybody to pick up (or open).
 - When the game is won or lost, the world starts again.
 
 ## Settings

@@ -74,6 +74,7 @@ const SCRIPT_VERBS: i32 = 164;
 
 const WIO_GLOBAL: u8 = 2;
 const WIO_ROOM: i32 = 1;
+const VERB_OPEN: i32 = 1;
 const VERB_PICK_UP: i32 = 14;
 const USERSTATE_IFACE_SENTENCE: u16 = 0x20;
 const MAX_HELD_OBJECTS: usize = 1024;
@@ -2424,8 +2425,9 @@ impl Scumm {
 
     /// The package is used the way things in the game are: a click on it
     /// puts it in the sentence line after the chosen verb, and a second
-    /// click (on it or on the line) carries the sentence out. "Pick up"
-    /// walks the kid over, and on arrival everything in it goes to that kid.
+    /// click (on it or on the line) carries the sentence out. "Pick up" or
+    /// "Open" walks the kid over, and on arrival everything in it goes to
+    /// that kid.
     fn mp_handle_package(&mut self, p: usize) {
         if self.current_room as i32 != ROOM_OUTSIDE || self.mp_package_count() == 0 {
             self.mp.ctx[p].want_package = false;
@@ -2457,7 +2459,7 @@ impl Scumm {
                 let verb = self.scumm_vars[self.var_sentence_verb as usize];
                 self.scumm_vars[self.var_sentence_verb as usize] = self.scumm_vars[self.var_backup_verb as usize];
                 self.mp_package_noun(p, false);
-                self.mp.ctx[p].want_package = verb == VERB_PICK_UP;
+                self.mp.ctx[p].want_package = verb == VERB_PICK_UP || verb == VERB_OPEN;
                 self.a_start_walk_actor(a, PACKAGE_X, PACKAGE_Y, -1);
                 return;
             }
