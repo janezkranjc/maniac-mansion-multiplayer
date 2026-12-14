@@ -287,23 +287,49 @@
   function blit() {
     for (let i = 0; i < indexed.length; i++) rgba[i] = palette[indexed[i]];
     drawCursor();
+    shownCursorColor = cursorColor();
     ctx.putImageData(image, 0, 0);
   }
 
-  // A plain crosshair with a gap in the middle, drawn over the frame.
+  // The DOS game's own cursor (ScummVM's ScummEngine_v2::setBuiltinCursor):
+  // a cross-hair with arrow heads pointing at the middle, 23x21 with the
+  // hot spot in the centre, flashing white, white, light grey, dark grey,
+  // two game frames each.
+  const CURSOR = (() => {
+    const at = [];
+    for (let i = 0; i < 7; i++) at.push([-5 - i, 0], [5 + i, 0]);
+    for (let i = 0; i < 8; i++) at.push([0, -3 - i], [0, 3 + i]);
+    for (let i = 1; i <= 3; i++) {
+      at.push([-5 - i, -i], [-5 - i, i], [5 + i, -i], [5 + i, i]);
+      at.push([-i, -3 - i], [i, -3 - i], [-i, 3 + i], [i, 3 + i]);
+    }
+    at.push([-7, -1], [7, -1], [-7, 1], [7, 1], [-1, -5], [1, -5], [-1, 5], [1, 5]);
+    return at;
+  })();
+  const CURSOR_COLORS = [15, 15, 7, 8];
+  const GAME_FRAME_MS = 4 * 4 * 1000 * 5041 / 1193182;   // 4 jiffies
+
+  function cursorColor() {
+    const frame = Math.floor(performance.now() / GAME_FRAME_MS);
+    return palette[CURSOR_COLORS[(frame >> 1) & 3]];
+  }
+
   function drawCursor() {
     if (!cursorVisible || !mouseInside) return;
-    const color = 0xFFFFFFFF;
-    const put = (x, y) => {
+    const color = cursorColor();
+    for (const [dx, dy] of CURSOR) {
+      const x = mouseX + dx;
+      const y = mouseY + dy;
       if (x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT) rgba[y * WIDTH + x] = color;
-    };
-    for (let d = 2; d <= 6; d++) {
-      put(mouseX - d, mouseY);
-      put(mouseX + d, mouseY);
-      put(mouseX, mouseY - d);
-      put(mouseX, mouseY + d);
     }
   }
+
+  // Keep it flashing while the picture itself stands still.
+  let shownCursorColor = 0;
+  setInterval(() => {
+    if (!playing || !cursorVisible || !mouseInside) return;
+    if (cursorColor() !== shownCursorColor) blit();
+  }, GAME_FRAME_MS);
 
   function onPalette(bytes) {
     for (let i = 0; i < 256; i++) {
