@@ -76,6 +76,39 @@ const WIO_GLOBAL: u8 = 2;
 const WIO_ROOM: i32 = 1;
 const VERB_OPEN: i32 = 1;
 const VERB_PICK_UP: i32 = 14;
+
+// Edna mode: one player may be Nurse Edna.
+const ACTOR_EDNA: i32 = 10;
+const ROOM_KITCHEN: i32 = 7;
+const ROOM_EDNA: i32 = 19;
+/// Edna has every verb but Pick up; Capture takes its place.
+const VERB_CAPTURE: i32 = 50;
+/// What the game does with Edna on its own: wait by the fridge (152), catch
+/// whoever comes into the kitchen (153), chase kids (36, 39), go back to her
+/// room (38, 40).
+const EDNA_AI_SCRIPTS: [i32; 6] = [36, 38, 39, 40, 152, 153];
+const SCRIPT_EDNA_GOES_HOME: i32 = 38;
+/// Cutscenes that move Edna about, which go on as in the game: the phone
+/// call (35), taking a kid to the dungeon (37), arguing with Ed (140) and
+/// hiding in the lab (170).
+const EDNA_CUTSCENES: [i32; 4] = [35, 37, 140, 170];
+const SCRIPT_CAPTURE: i32 = 37;
+/// The Green Tentacle on the stairs, who will not let a kid by unfed.
+const SCRIPT_TENTACLE_GUARD: i32 = 51;
+/// Weird Ed: catching an intruder (88), taking them to the dungeon (89),
+/// catching whoever touches his things (116). Whom he is after is Var[113].
+const ED_CAPTURE_SCRIPTS: [i32; 3] = [88, 89, 116];
+const ACTOR_ED: i32 = 11;
+const VAR_ED_TARGET: usize = 113;
+/// Edna on the selection screen, below the kids: her head and shoulders
+/// at the size she is in the game.
+const EDNA_FACE_SCALE: i32 = 1;
+const EDNA_FACE_ROWS: i32 = 34;
+const EDNA_FACE_TOP: i32 = 154;
+const MAIN_SCREEN: usize = 0;
+const VAR_CAPTURED_KID: usize = 73;
+/// Bit variable base: a kid that is caught (frozen).
+const BITVAR_CAUGHT: i32 = 2952;
 const USERSTATE_IFACE_SENTENCE: u16 = 0x20;
 const MAX_HELD_OBJECTS: usize = 1024;
 
@@ -135,6 +168,14 @@ pub struct MpContext {
     pub debug_death: bool,
     pub debug_script: i32,
 
+    // Edna mode: the kid Edna is on her way to catch, and the one under
+    // the mouse while Capture is chosen
+    pub capture_target: i32,
+    pub capture_hover: i32,
+    /// The game moved this player's character during their own turn, and
+    /// the view has to go after them all the same.
+    pub follow_kid: bool,
+
     // Room the kid was in when this view last had its turn
     pub kid_room: i32,
 
@@ -178,6 +219,9 @@ impl MpContext {
             died_as: 0,
             debug_death: false,
             debug_script: 0,
+            capture_target: 0,
+            capture_hover: 0,
+            follow_kid: false,
             kid_room: 0,
             want_package: false,
             package_noun: false,
@@ -195,6 +239,8 @@ pub struct Mp {
 
     // Several players per kid
     pub dupes: bool,
+    /// One player may be Nurse Edna.
+    pub edna_mode: bool,
     /// Whose home each kid's actor number holds right now.
     slot_home: [usize; 8],
     spare_made: [bool; 8],
@@ -212,6 +258,10 @@ pub struct Mp {
     // The game's own package (the one the mailman brings), as pixels;
     // 0xFF marks see-through.
     package_sprite: Vec<u8>,
+    /// Edna's face for the selection screen (0xFF: see-through), and its size.
+    edna_face: Vec<u8>,
+    edna_face_w: i32,
+    edna_face_h: i32,
     package_w: i32,
     package_h: i32,
     chain_parent: i32,
@@ -254,6 +304,7 @@ impl Mp {
             live_screens_of: None,
             lobby_frame_mask: Vec::new(),
             dupes: std::env::var_os("MANSION_MP_DUPES").is_some(),
+            edna_mode: std::env::var_os("MANSION_MP_EDNA").is_some(),
             slot_home: [0; 8],
             spare_made: [false; 8],
             cast: [-1; 8],
@@ -267,6 +318,9 @@ impl Mp {
             sound_room: [0; 256],
             audio_quiet: 0,
             package_sprite: Vec::new(),
+            edna_face: Vec::new(),
+            edna_face_w: 0,
+            edna_face_h: 0,
             package_w: 0,
             package_h: 0,
             chain_parent: -1,
@@ -478,7 +532,8 @@ impl Scumm {
         let room = self.actors[kid as usize].room as i32;
         // Only when somebody else moved the kid. The game itself sometimes
         // shows a room the kid is not in (the keypad close-up, for one).
-        if room == self.mp.ctx[p].kid_room {
+        let forced = std::mem::take(&mut self.mp.ctx[p].follow_kid);
+        if room == self.mp.ctx[p].kid_room && !forced {
             return;
         }
         self.mp.ctx[p].kid_room = room;
@@ -921,6 +976,13 @@ impl Scumm {
             );
             first = false;
         }
+        if self.mp.edna_mode {
+            self.mp_learn_edna_face();
+            if let Some((x, y, w, h)) = self.mp_edna_face_rect() {
+                // The same margins as a kid's portrait has around the face.
+                json += &format!(",{{\"kid\":{},\"x\":{},\"y\":{},\"w\":{},\"h\":{}}}", ACTOR_EDNA, x - 4, y - 6, w + 8, h + 12);
+            }
+        }
         json += "]}";
 
         self.mp_learn_lobby_frame();
@@ -998,6 +1060,106 @@ impl Scumm {
         }
         let st = self.get_state(obj);
         self.put_state(obj, st & !K_OBJECT_STATE_INTRINSIC);
+    }
+
+    /// Edna has no portrait like the kids. Draw her as the game does,
+    /// standing and facing us, in the selection room with and without her:
+    /// what differs is Edna. Her head is her face on that screen.
+    fn mp_learn_edna_face(&mut self) {
+        let a = ACTOR_EDNA as usize;
+        let saved = self.actors[a].clone();
+        self.mp_draw_lobby_scene();
+        let plain = self.virtscr[0].pixels.clone();
+
+        let room = self.current_room as i32;
+        self.actors[a].room = room as u8;
+        self.actors[a].facing = 180;
+        self.a_put_actor(a, 20, 60, room);
+        self.a_show_actor(a);
+        self.mp_draw_lobby_scene();
+        let drawn = self.virtscr[0].pixels.clone();
+        self.a_hide_actor(a);
+        self.actors[a] = saved;
+        self.mp_draw_lobby_scene();
+
+        let (w, h, pitch, xs) = {
+            let vs = &self.virtscr[0];
+            (vs.w as i32, vs.h as i32, vs.pitch as i32, vs.xstart as i32)
+        };
+        let at = |x: i32, y: i32| (y * pitch + xs + x) as usize;
+        let (mut x0, mut x1, mut y0) = (w, -1, -1);
+        for y in 0..h {
+            for x in 0..w {
+                if drawn.get(at(x, y)) != plain.get(at(x, y)) {
+                    x0 = x0.min(x);
+                    x1 = x1.max(x);
+                    if y0 < 0 {
+                        y0 = y;
+                    }
+                }
+            }
+        }
+        if x1 < 0 {
+            return;
+        }
+        let fh = EDNA_FACE_ROWS.min(h - y0);
+        let fw = x1 - x0 + 1;
+        let mut face = vec![0xFFu8; (fw * fh) as usize];
+        for y in 0..fh {
+            for x in 0..fw {
+                let i = at(x0 + x, y0 + y);
+                if drawn.get(i) != plain.get(i) {
+                    face[(y * fw + x) as usize] = drawn[i];
+                }
+            }
+        }
+        self.mp.edna_face = face;
+        self.mp.edna_face_w = fw;
+        self.mp.edna_face_h = fh;
+    }
+
+    /// Where Edna's face is on the selection screen.
+    fn mp_edna_face_rect(&self) -> Option<(i32, i32, i32, i32)> {
+        if self.mp.edna_face.is_empty() {
+            return None;
+        }
+        let (w, h) = (self.mp.edna_face_w * EDNA_FACE_SCALE, self.mp.edna_face_h * EDNA_FACE_SCALE);
+        Some((160 - w / 2, EDNA_FACE_TOP, w, h))
+    }
+
+    /// Put Edna's face below the kids, framed like a kid in play while
+    /// somebody is her.
+    fn mp_draw_edna_face(&mut self) {
+        let Some((fx, fy, w, h)) = self.mp_edna_face_rect() else { return };
+        let fw = self.mp.edna_face_w;
+        for y in 0..h {
+            for x in 0..w {
+                let c = self.mp.edna_face[((y / EDNA_FACE_SCALE) * fw + x / EDNA_FACE_SCALE) as usize];
+                let (sx, sy) = (fx + x, fy + y);
+                if c != 0xFF && (0..320).contains(&sx) && (0..200).contains(&sy) {
+                    self.screen[(sy * 320 + sx) as usize] = c;
+                }
+            }
+        }
+        if self.mp_edna_player().is_some() {
+            // The colour of the game's own selection frame.
+            let color = self.mp.lobby_frame_mask.first().map(|m| ((m >> 16) & 0xFF) as u8).unwrap_or(15);
+            let (l, t, r, b) = (fx - 3, fy - 3, fx + w + 2, (fy + h + 2).min(199));
+            for x in l..=r {
+                for yy in [t, b] {
+                    if (0..320).contains(&x) {
+                        self.screen[(yy * 320 + x) as usize] = color;
+                    }
+                }
+            }
+            for y in t..=b {
+                for xx in [l, r] {
+                    if (0..320).contains(&xx) {
+                        self.screen[(y * 320 + xx) as usize] = color;
+                    }
+                }
+            }
+        }
     }
 
     /// Borrow the look of the game's own package: visit the room it is
@@ -1115,6 +1277,7 @@ impl Scumm {
         }
 
         self.mp_push_view_to_screen();
+        self.mp_draw_edna_face();
         self.mp_emit_frame(LOBBY_FRAME, false);
 
         self.mp_swap_out(CTX_LOBBY);
@@ -1140,7 +1303,8 @@ impl Scumm {
     // --- Players ----------------------------------------------------------
 
     fn mp_join(&mut self, player: i32, kid: i32) {
-        if !is_player(player) || kid < FIRST_KID || kid > LAST_KID {
+        let edna = kid == ACTOR_EDNA && self.mp.edna_mode;
+        if !is_player(player) || (!edna && (kid < FIRST_KID || kid > LAST_KID)) {
             return;
         }
         let p = player as usize;
@@ -1148,7 +1312,7 @@ impl Scumm {
             return;
         }
         let unavailable = self.mp.ctx[..K_MP_MAX_PLAYERS].iter().any(|c| c.active && c.real_kid == kid);
-        if unavailable && !self.mp.dupes {
+        if unavailable && (!self.mp.dupes || edna) {
             let json = format!("{{\"ev\":\"rejected\",\"player\":{},\"kid\":{}}}", player, kid);
             self.mp_emit_event(&json);
             return;
@@ -1193,8 +1357,12 @@ impl Scumm {
         self.mp.cur = player;
 
         // The first player of a kid gets the game's own actor; anybody after
-        // that gets a figure of their own that looks the same.
-        if unavailable {
+        // that gets a figure of their own that looks the same. Edna is just
+        // the game's Edna.
+        if edna {
+            self.mp.ctx[p].body = None;
+            self.mp.ctx[p].body_owned = false;
+        } else if unavailable {
             let home = HOME_OWN + p;
             let orig = self.mp_where_is(HOME_ORIG + kid as usize);
             self.actors[home] = Actor::new(kid);
@@ -1217,22 +1385,33 @@ impl Scumm {
         }
         self.mp_hide_others_things(player);
 
-        // Arrive in front of the mansion.
+        // Arrive in front of the mansion; Edna by the fridge in the kitchen,
+        // where the game first puts her.
         let a = kid as usize;
-        if self.actors[a].costume == 0 {
+        if !edna && self.actors[a].costume == 0 {
             self.mp_revive_kid(kid);
         }
         self.scumm_vars[self.var_ego as usize] = kid;
         self.a_stop_actor_moving(a);
-        // (V2 actor positions are kept in script units, not pixels.)
-        let x = 20 + kid * 2 + if unavailable { (player % 5) - 2 } else { 0 };
-        let y = 58 + ((kid + if unavailable { player } else { 0 }) & 1) * 2;
-        self.a_put_actor(a, x, y, ROOM_OUTSIDE);
+        if edna {
+            self.mp_edna_takes_over();
+            self.actors[a].room = ROOM_KITCHEN as u8;
+            self.a_put_actor(a, 62, 56, ROOM_KITCHEN);
+        } else {
+            // (V2 actor positions are kept in script units, not pixels.)
+            let x = 20 + kid * 2 + if unavailable { (player % 5) - 2 } else { 0 };
+            let y = 58 + ((kid + if unavailable { player } else { 0 }) & 1) * 2;
+            self.a_put_actor(a, x, y, ROOM_OUTSIDE);
+        }
         self.current_script = 0xFF;
         self.actor_follow_camera(kid);
         self.run_script(SCRIPT_VERBS, false, false, None, 0);
+        if edna {
+            self.mp_edna_verbs();
+        }
         self.redraw_verbs();
         self.mp.ctx[p].kid_room = self.actors[a].room as i32;
+        self.mp.ctx[p].capture_target = 0;
 
         self.mp_show_others_things(player);
         self.mp_swap_out(p);
@@ -1659,6 +1838,10 @@ impl Scumm {
             self.mp.host = SHARED;
         }
         self.mp_pick_host();
+        if real_kid == ACTOR_EDNA {
+            // The game looks after Edna again: she goes back to her room.
+            self.run_script(SCRIPT_EDNA_GOES_HOME, false, false, None, 0);
+        }
         self.mp_render_lobby();
 
         let json = format!("{{\"ev\":\"left\",\"player\":{},\"kid\":{}}}", player, real_kid);
@@ -2200,6 +2383,10 @@ impl Scumm {
 
         self.mp_apply_input(p);
         self.mp_handle_package(p);
+        if self.mp.ctx[p].kid == ACTOR_EDNA {
+            self.mp_edna_verbs();
+            self.mp_handle_capture(p);
+        }
         self.process_input();
         self.scumm_loop_update_scumm_vars();
 
@@ -2252,6 +2439,9 @@ impl Scumm {
             let ego_changed = old_ego != self.scumm_vars[self.var_ego as usize];
             self.handle_mouse_over(ego_changed);
             self.mp_draw_package_sentence(p);
+            if self.mp.ctx[p].kid == ACTOR_EDNA {
+                self.mp_draw_capture_sentence(p);
+            }
             self.update_palette();
         }
 
@@ -2501,6 +2691,223 @@ impl Scumm {
         let left = PACKAGE_LEFT + (PACKAGE_WIDTH - w) / 2;
         let top = PACKAGE_TOP + PACKAGE_HEIGHT - h;
         x >= left - 2 && x < left + w + 2 && y >= top - 2 && y < top + h + 2
+    }
+
+    // --- Edna mode ----------------------------------------------------------
+
+    /// The player who is Nurse Edna, if anybody is.
+    pub fn mp_edna_player(&self) -> Option<usize> {
+        if !self.mp.edna_mode {
+            return None;
+        }
+        (0..K_MP_MAX_PLAYERS).find(|&p| self.mp.ctx[p].active && self.mp.ctx[p].real_kid == ACTOR_EDNA)
+    }
+
+    /// A player takes Edna over: whatever the game had her doing stops.
+    fn mp_edna_takes_over(&mut self) {
+        for script in EDNA_AI_SCRIPTS {
+            self.stop_script(script);
+        }
+        for v in [119, 125, 126] {
+            self.scumm_vars[v] = 0;
+        }
+    }
+
+    /// While a player is Edna the game does not move her on its own. Its
+    /// scripts for that are not started; the one that sends her back to
+    /// her room after taking a kid to the dungeon puts her there at once.
+    pub fn mp_edna_script_blocked(&mut self, script: i32) -> bool {
+        // Weird Ed never catches Edna. Whom he is after is never her (see
+        // mp_ed_target); with nobody to go after he lets it be.
+        if ED_CAPTURE_SCRIPTS.contains(&script) && self.mp_edna_player().is_some() {
+            let target = if script == 116 { self.scumm_vars[self.var_ego as usize] } else { self.scumm_vars[VAR_ED_TARGET] };
+            if !(FIRST_KID..=LAST_KID).contains(&target) {
+                return true;
+            }
+        }
+        // The Green Tentacle lets Edna by without being fed.
+        if script == SCRIPT_TENTACLE_GUARD && self.scumm_vars[self.var_ego as usize] == ACTOR_EDNA && self.mp_edna_player().is_some() {
+            return true;
+        }
+        if !EDNA_AI_SCRIPTS.contains(&script) || self.mp_edna_player().is_none() {
+            return false;
+        }
+        if script == SCRIPT_EDNA_GOES_HOME {
+            let a = ACTOR_EDNA as usize;
+            self.a_stop_actor_moving(a);
+            self.actors[a].room = ROOM_EDNA as u8;
+            // Where the game puts her when she catches somebody in her room.
+            self.a_put_actor(a, 34, 64, ROOM_EDNA);
+            // Her player's view goes there too.
+            if let Some(edna) = self.mp_edna_player() {
+                self.mp.ctx[edna].follow_kid = true;
+            }
+        }
+        true
+    }
+
+    /// Whether a script may not move this actor: Edna, while a player is
+    /// her, is moved only by that player and by the game's cutscenes with
+    /// her in them; not by doors other kids walk through, say.
+    pub fn mp_edna_held(&self, actor: usize) -> bool {
+        if actor != ACTOR_EDNA as usize {
+            return false;
+        }
+        let Some(edna) = self.mp_edna_player() else { return false };
+        let slot = self.current_script as usize;
+        let Some(ss) = self.vm.slot.get(slot) else { return false };
+        if self.mp.owner[slot] as i32 == edna as i32 {
+            return false;
+        }
+        !(ss.where_ == WIO_GLOBAL && EDNA_CUTSCENES.contains(&(ss.number as i32)))
+    }
+
+    /// Edna's verbs: all of a kid's but Pick up, with Capture in its place.
+    /// The game sets up its verbs again now and then, so this is done on
+    /// every one of her turns.
+    fn mp_edna_verbs(&mut self) {
+        for i in 1..self.num_verbs {
+            if self.verbs[i as usize].verbid as i32 == VERB_PICK_UP {
+                self.verbs[i as usize].verbid = VERB_CAPTURE as u16;
+                self.res_create_resource(RT_VERB, i, b"Capture\0".to_vec());
+                self.draw_verb(i, 0);
+            }
+        }
+    }
+
+    /// The kid under the mouse in the room, if any.
+    fn mp_kid_under_mouse(&mut self) -> i32 {
+        if self.find_virt_screen(self.mouse.y as i32) != Some(MAIN_SCREEN) {
+            return 0;
+        }
+        let vs = &self.virtscr[MAIN_SCREEN];
+        let x = self.mouse.x as i32 + vs.xstart as i32;
+        let y = self.mouse.y as i32 - vs.topline as i32;
+        let kid = self.get_actor_from_pos(x, y);
+        if (FIRST_KID..=LAST_KID).contains(&kid) && self.actors[kid as usize].room == self.current_room {
+            kid
+        } else {
+            0
+        }
+    }
+
+    /// With Capture chosen, the sentence line names the kid under the
+    /// mouse, as it names things: "Capture Dave".
+    fn mp_draw_capture_sentence(&mut self, p: usize) {
+        let capturing = self.user_put > 0
+            && (self.user_state & USERSTATE_IFACE_SENTENCE) != 0
+            && self.scumm_vars[self.var_sentence_verb as usize] == VERB_CAPTURE;
+        let kid = if capturing { self.mp_kid_under_mouse() } else { 0 };
+        let before = self.mp.ctx[p].capture_hover;
+        self.mp.ctx[p].capture_hover = kid;
+        if kid == 0 {
+            if before != 0 {
+                // Back to whatever the game had on the line.
+                self.draw_sentence();
+            }
+            return;
+        }
+        let name: Vec<u8> = match self.mp_name_of(kid as usize) {
+            Some(n) => n,
+            None => match self.get_resource_address(RT_ACTOR_NAME, kid) {
+                Some(d) => d.iter().copied().take_while(|&c| c != 0 && c != b'@').collect(),
+                None => return,
+            },
+        };
+        let mut text = b"Capture ".to_vec();
+        text.extend(name.iter().copied().take_while(|&c| c != 0));
+        text.push(0);
+        let (topline, w) = (self.virtscr[2].topline as i16, self.virtscr[2].w as i16);
+        self.restore_background(Rect::new(0, topline, w - 1, topline + 8), 0);
+        self.string[2].charset = 1;
+        self.string[2].ypos = topline;
+        self.string[2].xpos = 0;
+        self.string[2].right = w - 1;
+        self.string[2].color = 13;
+        self.draw_string(2, &text);
+    }
+
+    /// What a script writes to a variable. Weird Ed's scripts name whoever
+    /// is playing as the intruder he is after; when that is Edna, he goes
+    /// after the kid nearest to him instead, or nobody.
+    pub fn mp_ed_target(&mut self, var: u32, value: i32) -> i32 {
+        if var as usize != VAR_ED_TARGET || value != ACTOR_EDNA || self.mp_edna_player().is_none() {
+            return value;
+        }
+        // (A kid he has already caught still counts: he may be on his way
+        // to the dungeon with them.)
+        match self.mp_kid_closest_to(ACTOR_ED, true) {
+            0 => 0xFF,
+            kid => kid,
+        }
+    }
+
+    /// Weird Ed, looking for whom to catch, does not see Edna.
+    pub fn mp_edna_unseen_by(&self, looker: i32, actor: i32) -> bool {
+        looker == ACTOR_ED && actor == ACTOR_EDNA && self.mp_edna_player().is_some()
+    }
+
+    /// The kid nearest to an actor, in the same room (and, unless asked
+    /// otherwise, not caught already).
+    fn mp_kid_closest_to(&mut self, actor: i32, caught_too: bool) -> i32 {
+        let room = self.actors[actor as usize].room;
+        let mut best = (0, i32::MAX);
+        for kid in FIRST_KID..=LAST_KID {
+            if room == 0 || self.actors[kid as usize].room != room || (!caught_too && self.mp_is_caught(kid)) {
+                continue;
+            }
+            let a = self.a_get_real_pos(actor as usize);
+            let b = self.a_get_real_pos(kid as usize);
+            let d = self.get_dist(a.x as i32, a.y as i32, b.x as i32, b.y as i32);
+            if d < best.1 {
+                best = (kid, d);
+            }
+        }
+        best.0
+    }
+
+    fn mp_is_caught(&self, kid: i32) -> bool {
+        let bit = BITVAR_CAUGHT + kid;
+        (self.scumm_vars[(bit >> 4) as usize] & (1 << (bit & 15))) != 0
+    }
+
+    /// Capture: with that verb chosen, a click on a kid sends Edna after
+    /// them; when she reaches them the game's own scene of her taking a kid
+    /// to the dungeon plays.
+    fn mp_handle_capture(&mut self, p: usize) {
+        let clicked = (self.left_btn_pressed & 2) != 0 && self.user_put > 0;
+        let edna = ACTOR_EDNA;
+        if clicked && self.scumm_vars[self.var_sentence_verb as usize] == VERB_CAPTURE {
+            {
+                let kid = self.mp_kid_under_mouse();
+                if kid != 0 && self.actors[kid as usize].room == self.actors[edna as usize].room && !self.mp_is_caught(kid) {
+                    // This click is ours, not the game's.
+                    self.left_btn_pressed = 0;
+                    self.mp.ctx[p].capture_target = kid;
+                    self.scumm_vars[self.var_sentence_verb as usize] = self.scumm_vars[self.var_backup_verb as usize];
+                    self.draw_sentence();
+                    self.walk_actor_to_actor(edna, kid, 2);
+                    return;
+                }
+            }
+        }
+        let kid = self.mp.ctx[p].capture_target;
+        if kid == 0 {
+            return;
+        }
+        // Anything else the player does, or the kid getting away, calls it off.
+        if clicked || self.user_put <= 0 || self.actors[kid as usize].room != self.actors[edna as usize].room || self.mp_is_caught(kid) {
+            self.mp.ctx[p].capture_target = 0;
+            return;
+        }
+        if self.get_obj_act_to_obj_act_dist(edna, kid) <= 2 {
+            self.mp.ctx[p].capture_target = 0;
+            self.a_stop_actor_moving(edna as usize);
+            self.scumm_vars[VAR_CAPTURED_KID] = kid;
+            self.run_script(SCRIPT_CAPTURE, false, false, None, 0);
+        } else if self.actors[edna as usize].moving == 0 {
+            self.walk_actor_to_actor(edna, kid, 2);
+        }
     }
 
     /// The package is used the way things in the game are: a click on it

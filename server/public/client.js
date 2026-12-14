@@ -15,6 +15,7 @@
   const createForm = document.getElementById('create');
   const createName = document.getElementById('create-name');
   const createDupes = document.getElementById('create-dupes');
+  const createEdna = document.getElementById('create-edna');
   const createPassword = document.getElementById('create-password');
   const createGo = document.getElementById('create-go');
   const gameNameEl = document.getElementById('game-name');
@@ -158,7 +159,7 @@
       name.textContent = g.name;
       const meta = document.createElement('span');
       meta.className = 'meta';
-      meta.textContent = (g.locked ? '🔒 ' : '') + g.players + ' / ' + g.max + ' playing · ' + (g.dupes ? 'several per kid' : 'one per kid');
+      meta.textContent = (g.locked ? '🔒 ' : '') + g.players + ' / ' + g.max + ' playing · ' + (g.dupes ? 'several per kid' : 'one per kid') + (g.edna ? ' · Edna mode' : '');
       b.append(name, meta);
       b.addEventListener('click', () => {
         unlockAudio();
@@ -184,7 +185,7 @@
     e.preventDefault();
     unlockAudio();
     setHubStatus('Starting a new world…');
-    send({ type: 'create', name: createName.value, dupes: createDupes.checked, password: createPassword.value });
+    send({ type: 'create', name: createName.value, dupes: createDupes.checked, edna: createEdna.checked, password: createPassword.value });
   });
   document.getElementById('to-games').addEventListener('click', () => {
     send({ type: 'games' });
@@ -217,9 +218,11 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.disabled = kid.taken || !state.ready;
-      const several = state.game && state.game.dupes;
+      // Nurse Edna is only ever one player.
+      const several = state.game && state.game.dupes && kid.id !== 10;
       b.textContent = several && kid.playing ? kid.name + ' ×' + kid.playing : kid.name;
       b.title = kid.taken ? (several ? 'This game is full' : kid.name + ' is being played') : 'Join as ' + kid.name;
+      if (kid.id === 10) b.classList.add('edna');
       b.classList.toggle('hot', kid.id === hoverKid && !b.disabled);
       b.addEventListener('click', () => join(kid));
       kidsEl.append(b);
@@ -231,7 +234,7 @@
         : 'Pick a kid nobody is playing. Framed kids are already in the mansion.');
     if (state.game) {
       gameNameEl.textContent = state.game.name;
-      gameModeEl.textContent = '· ' + state.players + ' / ' + state.game.max + ' playing · ' + (state.game.dupes ? 'several per kid' : 'one per kid');
+      gameModeEl.textContent = '· ' + state.players + ' / ' + state.game.max + ' playing · ' + (state.game.dupes ? 'several per kid' : 'one per kid') + (state.game.edna ? ' · Edna mode' : '');
     }
     drawPick();
   }

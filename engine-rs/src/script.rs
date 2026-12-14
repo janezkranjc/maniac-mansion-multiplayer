@@ -777,6 +777,7 @@ impl Scumm {
 
         // (The sentence line click workaround is kEnhRestoredContent: off.)
 
+        let value = self.mp_ed_target(var, value);
         self.scumm_vars[var as usize] = value;
     }
 
@@ -1913,6 +1914,9 @@ impl Scumm {
 
         let x = self.get_var_or_direct_byte(PARAM_2);
         let y = self.get_var_or_direct_byte(PARAM_3);
+        if self.mp_edna_held(a) {
+            return;
+        }
 
         self.a_start_walk_actor(a, x, y, -1);
     }
@@ -1924,7 +1928,7 @@ impl Scumm {
         let x = self.get_var_or_direct_byte(PARAM_2);
         let y = self.get_var_or_direct_byte(PARAM_3);
 
-        if self.mp_leaving_live_room() {
+        if self.mp_leaving_live_room() || self.mp_edna_held(a) {
             return;
         }
 
@@ -1934,6 +1938,9 @@ impl Scumm {
 
     pub fn o2_start_script(&mut self) {
         let script = self.get_var_or_direct_byte(PARAM_1);
+        if self.mp_edna_script_blocked(script) {
+            return;
+        }
 
         // WORKAROUND bug #2524: In Maniac Mansion, when the door bell
         // rings, then this normally causes Ted Edison to leave his room.
@@ -2030,6 +2037,9 @@ impl Scumm {
     pub fn o2_walk_actor_to_object(&mut self) {
         let actor = self.get_var_or_direct_byte(PARAM_1);
         let obj = self.get_var_or_direct_word(PARAM_2);
+        if self.mp_edna_held(actor as usize) {
+            return;
+        }
         if self.where_is_object(obj) != WIO_NOT_FOUND {
             self.walk_actor_to_object(actor, obj);
         }
@@ -2041,6 +2051,9 @@ impl Scumm {
         let act = self.get_var_or_direct_byte(PARAM_1);
         let a = self.deref_actor(act);
         let obj = self.get_var_or_direct_word(PARAM_2);
+        if self.mp_edna_held(a) {
+            return;
+        }
         if self.where_is_object(obj) != WIO_NOT_FOUND {
             self.get_object_xy_pos_xy(obj, &mut x, &mut y);
             let r = self.a_adjust_xy_to_be_in_box(a, x, y);
@@ -2061,7 +2074,7 @@ impl Scumm {
 
         let a = self.deref_actor(act);
 
-        if self.mp_leaving_live_room() {
+        if self.mp_leaving_live_room() || self.mp_edna_held(a) {
             return;
         }
 
@@ -2323,6 +2336,9 @@ impl Scumm {
 
     pub fn o2_chain_script(&mut self) {
         let script = self.get_var_or_direct_byte(PARAM_1);
+        if self.mp_edna_script_blocked(script) {
+            return;
+        }
         let cur = self.current_script as i32;
         self.mp_set_chain_parent(cur);
         let number = self.vm.slot[self.current_script as usize].number as i32;
@@ -2591,7 +2607,7 @@ impl Scumm {
         let mut obj = var!(self, var_actor_range_max);
 
         loop {
-            let dist = self.get_obj_act_to_obj_act_dist(act, obj);
+            let dist = if self.mp_edna_unseen_by(act, obj) { 0xFF } else { self.get_obj_act_to_obj_act_dist(act, obj) };
             if dist < closest_dist {
                 closest_dist = dist;
                 closest_obj = obj;
@@ -2830,6 +2846,9 @@ impl Scumm {
         }
 
         if !self.a_is_in_current_room(nr2 as usize) {
+            return;
+        }
+        if self.mp_edna_held(nr as usize) {
             return;
         }
 

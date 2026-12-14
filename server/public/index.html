@@ -150,6 +150,7 @@
     color: var(--hot);
     outline: none;
   }
+  #kids button.edna { border-color: #aaaaaa; }
   #kids button:disabled { color: var(--dim); cursor: not-allowed; opacity: 0.55; text-decoration: line-through; }
   #status { min-height: 1.5em; color: var(--dim); text-align: center; }
   #status.error { color: #ff5555; }
@@ -300,6 +301,12 @@
           <input id="create-password" type="text" maxlength="32" placeholder="Password (optional)" aria-label="Password (optional)" spellcheck="false" autocapitalize="off">
         </div>
         <small class="hint">With a password, only people you tell it to can come in.</small>
+        <label class="check">
+          <input id="create-edna" type="checkbox">
+          <span>Edna mode
+            <small>One player can be Nurse Edna: starting in the kitchen, she can do anything a kid can but pick things up, and can capture kids for the dungeon.</small>
+          </span>
+        </label>
         <label class="check">
           <input id="create-dupes" type="checkbox">
           <span>Several players per kid

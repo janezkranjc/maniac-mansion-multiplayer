@@ -61,6 +61,10 @@ pub struct GameState {
     /// each player's kid, as (engine player number, room).
     pub visited: Vec<u64>,
     pub kid_rooms: Vec<(usize, u64)>,
+    /// Edna and the kids do not share what they know: the rooms each side
+    /// has been in.
+    pub kids_visited: std::collections::BTreeSet<u64>,
+    pub edna_visited: std::collections::BTreeSet<u64>,
     /// Each room's picture as it goes into a MSG_ROOMS message.
     pub pictures: std::collections::BTreeMap<u8, Vec<u8>>,
 }
@@ -70,6 +74,8 @@ pub struct Game {
     pub name: String,
     /// Several players may play the same kid.
     pub dupes: bool,
+    /// One player may be Nurse Edna.
+    pub edna: bool,
     pub max_players: usize,
     /// Never closed for being empty.
     pub permanent: bool,
@@ -94,7 +100,7 @@ fn random_id() -> String {
 /// What the others call a player: "Bernard", and "Bernard 2" for the
 /// second player of the same kid.
 fn player_name(kid: u8, number: usize) -> String {
-    let name = KIDS.iter().find(|&&(k, _)| k == kid).map(|&(_, n)| n).unwrap_or("A player");
+    let name = if kid == EDNA { "Nurse Edna" } else { KIDS.iter().find(|&&(k, _)| k == kid).map(|&(_, n)| n).unwrap_or("A player") };
     if number > 1 {
         format!("{name} {number}")
     } else {
@@ -107,12 +113,13 @@ fn send(m: &Member, out: Out) -> bool {
 }
 
 impl Game {
-    pub fn new(name: &str, dupes: bool, permanent: bool, creator: &str, password: Option<String>) -> Game {
-        let max_players = if dupes { config().max_players_unlimited } else { KIDS.len() };
+    pub fn new(name: &str, dupes: bool, edna: bool, permanent: bool, creator: &str, password: Option<String>) -> Game {
+        let max_players = if dupes { config().max_players_unlimited } else { KIDS.len() + edna as usize };
         Game {
             id: random_id(),
             name: name.to_string(),
             dupes,
+            edna,
             max_players,
             permanent,
             creator: creator.to_string(),
@@ -131,6 +138,8 @@ impl Game {
                 unplayed_since: None,
                 visited: Vec::new(),
                 kid_rooms: Vec::new(),
+                kids_visited: Default::default(),
+                edna_visited: Default::default(),
                 pictures: std::collections::BTreeMap::new(),
             }),
         }
@@ -162,6 +171,7 @@ impl Game {
             "id": self.id,
             "name": self.name,
             "dupes": self.dupes,
+            "edna": self.edna,
             "locked": self.is_locked(),
             "players": st.slots.iter().filter(|s| s.is_some()).count(),
             "max": self.max_players,
@@ -197,10 +207,22 @@ impl Game {
                 })
             })
             .collect();
+        // Nurse Edna, for one player, after the kids.
+        let mut kids = kids;
+        if self.edna {
+            kids.push(json!({
+                "id": EDNA,
+                "name": "Nurse Edna",
+                "taken": taken.contains(&EDNA) || full,
+                "playing": taken.iter().filter(|&&k| k == EDNA).count(),
+                "dead": false,
+                "rect": st.portraits.iter().find(|p| p.get("kid").and_then(Value::as_u64) == Some(EDNA as u64)).cloned().unwrap_or(Value::Null),
+            }));
+        }
         json!({
             "type": "lobby",
             "ready": st.ready,
-            "game": { "id": self.id, "name": self.name, "dupes": self.dupes, "max": self.max_players },
+            "game": { "id": self.id, "name": self.name, "dupes": self.dupes, "edna": self.edna, "max": self.max_players },
             "players": players,
             "kids": kids,
         })
@@ -219,17 +241,24 @@ impl Game {
 
     /// The map as one player sees it: where every player's kid is, which
     /// one is theirs, and the rooms that have been visited.
+    /// The kids do not see Edna on it, nor where only she has been; Edna
+    /// sees only herself and the rooms she has been in.
     fn map_json(&self, st: &GameState, to: u64) -> String {
+        let edna_looks = st.members.get(&to).map(|m| m.kid == EDNA).unwrap_or(false);
         let kids: Vec<Value> = st
             .kid_rooms
             .iter()
             .filter_map(|&(p, room)| {
                 let id = st.slots.get(p).copied().flatten()?;
                 let m = st.members.get(&id).filter(|m| m.joined)?;
+                if (m.kid == EDNA) != edna_looks {
+                    return None;
+                }
                 Some(json!({ "name": player_name(m.kid, m.number), "kid": m.kid, "room": room, "you": id == to }))
             })
             .collect();
-        json!({ "type": "map", "visited": st.visited, "kids": kids }).to_string()
+        let visited = if edna_looks { &st.edna_visited } else { &st.kids_visited };
+        json!({ "type": "map", "visited": visited, "kids": kids }).to_string()
     }
 
     /// The browser opened the map: send it every room picture there is,
@@ -321,7 +350,7 @@ impl Game {
         send(
             &m,
             Out::Text(
-                json!({ "type": "entered", "game": { "id": self.id, "name": self.name, "dupes": self.dupes, "max": self.max_players } })
+                json!({ "type": "entered", "game": { "id": self.id, "name": self.name, "dupes": self.dupes, "edna": self.edna, "max": self.max_players } })
                     .to_string(),
             ),
         );
@@ -416,11 +445,12 @@ impl Game {
         if !st.ready || m.player.is_some() {
             return;
         }
-        if !KIDS.iter().any(|&(k, _)| k == kid) {
+        let edna = self.edna && kid == EDNA;
+        if !edna && !KIDS.iter().any(|&(k, _)| k == kid) {
             return;
         }
         let kid_taken = st.slots.iter().any(|s| s.and_then(|c| st.members.get(&c)).map(|m| m.kid) == Some(kid));
-        if !self.dupes && kid_taken {
+        if (!self.dupes || edna) && kid_taken {
             reject(&st);
             return;
         }
@@ -651,6 +681,8 @@ impl Game {
                 st.ready = true;
                 st.visited.clear();
                 st.kid_rooms.clear();
+                st.kids_visited.clear();
+                st.edna_visited.clear();
                 st.portraits = ev.get("portraits").and_then(Value::as_array).cloned().unwrap_or_default();
                 self.broadcast_lobby(st);
                 false
@@ -734,6 +766,14 @@ impl Game {
                     .iter()
                     .filter_map(|pr| Some((pr.get(0)?.as_u64()? as usize, pr.get(1)?.as_u64()?)))
                     .collect();
+                for &(p, room) in &st.kid_rooms.clone() {
+                    let kid = st.slots.get(p).copied().flatten().and_then(|id| st.members.get(&id)).map(|m| m.kid);
+                    match kid {
+                        Some(EDNA) => st.edna_visited.insert(room),
+                        Some(_) => st.kids_visited.insert(room),
+                        None => false,
+                    };
+                }
                 self.broadcast_map(st);
                 false
             }

@@ -17,6 +17,9 @@ pub const MSG_ROOMS: u8 = 5;
 /// Player number the engine uses for the kid selection screen.
 pub const LOBBY_FRAME: u8 = 255;
 
+/// Nurse Edna, whom one player may be in an Edna mode game.
+pub const EDNA: u8 = 10;
+
 pub const KIDS: [(u8, &str); 7] = [
     (3, "Dave"),
     (1, "Syd"),

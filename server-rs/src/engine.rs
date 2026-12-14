@@ -65,6 +65,9 @@ fn run_once(game: &Arc<Game>, server: &Arc<Server>) -> std::io::Result<()> {
     if game.dupes {
         cmd.env("MANSION_MP_DUPES", "1");
     }
+    if game.edna {
+        cmd.env("MANSION_MP_EDNA", "1");
+    }
     for k in ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TZ"] {
         if let Ok(v) = std::env::var(k) {
             cmd.env(k, v);

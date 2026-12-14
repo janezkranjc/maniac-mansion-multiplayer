@@ -101,7 +101,8 @@ both next to `server-rs/`, so if you keep that layout no settings are needed.
 ## Playing
 
 - The first page lists the games. Join the standing one, or start your own
-  and choose whether several players may pick the same kid. A game started
+  and choose whether several players may pick the same kid, and whether it
+  is an **Edna mode** game. A game started
   with a password (shown with a lock) lets in only those who type it.
 - Pick a kid. You arrive in front of the mansion.
 - It plays like the original: click a verb, then a thing. A sentence needs a
@@ -117,6 +118,12 @@ both next to `server-rs/`, so if you keep that layout no settings are needed.
 - When a player leaves or their kid dies, what they carried waits in a
   package in front of the mansion for anybody to pick up (or open).
 - When the game is won or lost, the world starts again.
+- In an Edna mode game one player can be **Nurse Edna** instead of a kid.
+  She starts by the fridge in the kitchen, can do anything a kid can but pick
+  things up, and has **Capture**: choose it and click a kid, and she takes
+  them to the dungeon, then goes back to her room. Weird Ed leaves her alone
+  and the Green Tentacle lets her by. Edna and the kids do not see each
+  other on the map.
 
 ## Settings
 
@@ -179,6 +186,8 @@ python3 tools/timers_check.py   # a room keeps its pace as players come and go
 node tools/games_check.js       # needs a server: see the top of the file
 node tools/mobile_check.js      # on a phone, taps land where the finger is (needs a server)
 node tools/map_check.js         # the map (needs a server)
+python3 tools/edna_check.py     # Edna mode
+node tools/edna_map_check.js    # Edna mode in the lobby and on the map (needs a server)
 ```
 
 ## Licence

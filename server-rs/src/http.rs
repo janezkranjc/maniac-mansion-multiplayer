@@ -303,8 +303,9 @@ impl Conn {
                 }
                 let name = clean_name(msg.get("name").and_then(Value::as_str).unwrap_or(""));
                 let dupes = msg.get("dupes").and_then(Value::as_bool).unwrap_or(false);
+                let edna = msg.get("edna").and_then(Value::as_bool).unwrap_or(false);
                 let password = clean_password(msg.get("password").and_then(Value::as_str).unwrap_or(""));
-                match server.create_game(&name, dupes, false, &self.ip, password) {
+                match server.create_game(&name, dupes, edna, false, &self.ip, password) {
                     Ok(g) => {
                         self.last_create = Some(now);
                         self.to_game(server, g);
