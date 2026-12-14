@@ -227,6 +227,12 @@ pub struct Mp {
     first_pass: bool,
     room_first_pass: bool,
     room_done: [bool; 256],
+    /// For the map: rooms some player's kid has been in, and the room each
+    /// player's kid was in when the map was last sent (-1: no kid).
+    visited: [bool; 256],
+    map_rooms: [i32; K_MP_MAX_PLAYERS],
+    /// Rooms whose picture has been sent for the map.
+    pictured: [bool; 256],
     reset_requested: bool,
     // Testing aid: run a tick only when told to, so that a run can be repeated exactly.
     step: bool,
@@ -273,6 +279,9 @@ impl Mp {
             first_pass: true,
             room_first_pass: true,
             room_done: [false; 256],
+            visited: [false; 256],
+            map_rooms: [-1; K_MP_MAX_PLAYERS],
+            pictured: [false; 256],
             reset_requested: false,
             step: false,
             step_budget: 0,
@@ -1997,7 +2006,77 @@ impl Scumm {
         self.scumm_loop_handle_sound();
         self.mp_emit_audio(delta);
         self.res_increase_expire_counter();
+        self.mp_update_map();
         self.mp.frame_counter = self.mp.frame_counter.wrapping_add(1);
+    }
+
+    /// For the map: the whole of the current room's background, sent once,
+    /// the first time somebody is in it. It is decoded the way
+    /// `GdiV2::prepareDrawBitmap` does without a strip table: one column
+    /// after the other, top to bottom, a dithered run repeating the colours
+    /// of the column before.
+    fn mp_send_room_picture(&mut self) {
+        let room = self.current_room as usize;
+        if room == 0 || self.mp.pictured[room] {
+            return;
+        }
+        self.mp.pictured[room] = true;
+        let Some(data) = self.get_resource_address(RT_ROOM, self.room_resource) else { return };
+        let ptr = Ptr::new(data, self.im00_offs as usize);
+        let (w, h) = (self.room_width.max(0) as usize, self.room_height.clamp(0, 128) as usize);
+        let mut pixels = vec![0u8; w * h];
+        let mut column = [0u8; 128];
+        let (mut run, mut color, mut dither, mut src) = (1i32, 0u8, false, 0usize);
+        for x in 0..w {
+            for y in 0..h {
+                run -= 1;
+                if run == 0 {
+                    let data = ptr.at(src);
+                    src += 1;
+                    dither = data & 0x80 != 0;
+                    run = if dither { (data & 0x7f) as i32 } else { (data >> 4) as i32 };
+                    color = self.room_palette[(data & 0x0f) as usize];
+                    if run == 0 {
+                        run = ptr.at(src) as i32;
+                        src += 1;
+                    }
+                }
+                if !dither {
+                    column[y] = color;
+                }
+                pixels[y * w + x] = column[y];
+            }
+        }
+        let hdr = [room as u8, w as u8, (w >> 8) as u8, h as u8, (h >> 8) as u8];
+        self.mp_write_message(b'R', &hdr, &pixels);
+    }
+
+    /// Tell the server where every player's kid is and which rooms the
+    /// players have been in, whenever that changes.
+    fn mp_update_map(&mut self) {
+        let mut changed = false;
+        for p in 0..K_MP_MAX_PLAYERS {
+            let c = &self.mp.ctx[p];
+            let room = if c.active && c.kid != 0 && (1..256).contains(&c.kid_room) { c.kid_room } else { -1 };
+            if room > 0 && !self.mp.visited[room as usize] {
+                self.mp.visited[room as usize] = true;
+                changed = true;
+            }
+            if self.mp.map_rooms[p] != room {
+                self.mp.map_rooms[p] = room;
+                changed = true;
+            }
+        }
+        if !changed {
+            return;
+        }
+        let visited: Vec<String> = (1..256).filter(|&r| self.mp.visited[r]).map(|r| r.to_string()).collect();
+        let players: Vec<String> = (0..K_MP_MAX_PLAYERS)
+            .filter(|&p| self.mp.map_rooms[p] > 0)
+            .map(|p| format!("[{},{}]", p, self.mp.map_rooms[p]))
+            .collect();
+        let json = format!("{{\"ev\":\"map\",\"visited\":[{}],\"players\":[{}]}}", visited.join(","), players.join(","));
+        self.mp_emit_event(&json);
     }
 
     /// Both endings finish in a loop that waits for the "play again" key.
@@ -2140,6 +2219,7 @@ impl Scumm {
         self.mp.room_done[room] = true;
 
         if self.current_room != 0 {
+            self.mp_send_room_picture();
             self.mp_walk_kids(p);
             self.move_camera();
             self.update_object_states();

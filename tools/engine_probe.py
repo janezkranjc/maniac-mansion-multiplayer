@@ -118,6 +118,10 @@ class Engine:
             self.pal = body[1:]
         if t == b"A":
             self.audio.append((self.count, body[1], body[4:]))
+        if t == b"R":
+            # a room's whole background, for the map
+            w, h = struct.unpack("<HH", body[2:6])
+            self.pictures[body[1]] = (w, h, body[6:])
         if t == b"F":
             self.frames[body[1]] = body[5:]
             self.meta[body[1]] = (body[2], body[3])
@@ -125,6 +129,7 @@ class Engine:
         return t.decode(), None
 
     ready = False
+    pictures = {}
     on_tick = None   # called after every tick of a lock-step run
 
     def send(self, data):

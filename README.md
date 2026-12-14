@@ -111,6 +111,8 @@ both next to `server-rs/`, so if you keep that layout no settings are needed.
 - `.` skips a line of dialogue. The **Sound** button switches sound on and off.
 - On a phone or tablet, tap where you would click; **Skip line** stands in
   for `.`.
+- **Tab** (or the **Map** button) shows a map of the rooms the players have
+  been in, drawn from the game's own pictures, with every player's kid on it.
 - Cutscenes are watched by everybody in the game.
 - When a player leaves or their kid dies, what they carried waits in a
   package in front of the mansion for anybody to pick up (or open).
@@ -176,6 +178,7 @@ python3 tools/dupes_check.py    # several players on one kid
 python3 tools/timers_check.py   # a room keeps its pace as players come and go
 node tools/games_check.js       # needs a server: see the top of the file
 node tools/mobile_check.js      # on a phone, taps land where the finger is (needs a server)
+node tools/map_check.js         # the map (needs a server)
 ```
 
 ## Licence

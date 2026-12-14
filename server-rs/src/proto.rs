@@ -10,6 +10,9 @@ pub const MSG_FRAME: u8 = 1;
 pub const MSG_PALETTE: u8 = 2;
 pub const MSG_LOBBY: u8 = 3;
 pub const MSG_AUDIO: u8 = 4;
+/// Pictures of rooms for the map: [count] then, for each,
+/// [room][width u16][height u16][length u32][PackBits pixels].
+pub const MSG_ROOMS: u8 = 5;
 
 /// Player number the engine uses for the kid selection screen.
 pub const LOBBY_FRAME: u8 = 255;

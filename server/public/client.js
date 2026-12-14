@@ -7,6 +7,7 @@
   const MSG_PALETTE = 2;
   const MSG_LOBBY = 3;
   const MSG_AUDIO = 4;
+  const MSG_ROOMS = 5;
 
   const hubEl = document.getElementById('hub');
   const gamesEl = document.getElementById('games');
@@ -76,6 +77,7 @@
 
   function showLobby() {
     playing = false;
+    toggleMap(false);
     sayForm.hidden = true;
     gameEl.hidden = true;
     hubEl.hidden = true;
@@ -492,6 +494,221 @@
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   setInterval(sendMouse, 50);
 
+  // --- Map ---------------------------------------------------------------
+
+  // The mansion floor by floor, each room drawn from the game's own picture
+  // of it, as wide as the room really is. Units are the game's 8 pixel
+  // columns; a room is 16 of them high, drawn 1.2 times as tall since the
+  // game's pixels were taller than wide on a 4:3 screen. Rooms are placed where their doors are: a
+  // door at the left edge of a room leads to the room on its left, a door
+  // in the back wall to the room drawn below it.
+  //   id: [name, x, row, width]
+  const ROOMS = {
+    // Top floor
+    28: ['Observatory', 133, 0, 40],
+    23: ['Darkroom', -76, 1, 40], 12: ['Staircase', -33, 1, 80], 38: ['Top floor hall', 50, 1, 80],
+    27: ['Study', 133, 1, 48], 15: ['Attic', 184, 1, 40],
+    21: ['Radio room', -11, 2, 46], 19: ["Edna's room", 38, 2, 44], 26: ["Ed's room", 85, 2, 44],
+    25: ["Ted's room", 132, 2, 60], 24: ['Bathroom', 195, 2, 40],
+    20: ['Green Tentacle', -30, 3, 80], 9: ['Safe room', 53, 3, 40],
+    // First floor
+    14: ['Art studio', 7, 5, 40], 11: ['Upstairs hall', 50, 5, 80], 17: ['Music room', 133, 5, 58],
+    13: ['Statue hall', 70, 6, 80],
+    22: ['Medical room', 50, 7, 60], 18: ['Arcade', 113, 7, 80],
+    // Ground floor and grounds
+    1: ['Front of the house', 0, 9, 120], 44: ['Street', 123, 9, 40],
+    10: ['Front hall', 50, 10, 80], 3: ['Living room', 133, 10, 80], 5: ['Library', 216, 10, 80],
+    7: ['Kitchen', 50, 11, 80], 37: ['Dining room', 133, 11, 120], 36: ['Pantry', 256, 11, 40],
+    6: ['Back yard', 263, 12, 70], 2: ['Swimming pool', 336, 12, 40],
+    30: ['Laboratory', 127, 13, 80], 51: ['Meteor room', 210, 13, 60], 16: ['Garage', 273, 13, 50],
+    // Basement
+    29: ['Under the house', 0, 15, 120],
+    4: ['Dungeon', -47, 16, 80], 8: ['Basement', 36, 16, 82],
+    31: ['Periscope room', -42, 17, 52],
+  };
+  // The game shows the garage from the gate as a room of its own.
+  const SAME_PLACE = { 52: 16 };
+  const FLOORS = [['Top floor', 0, 3], ['First floor', 5, 7], ['Ground floor', 9, 13], ['Basement', 15, 17]];
+  // Which rooms have a door between them, from the game's own scripts.
+  // Stairs, ladders and hatches to another floor are not drawn.
+  const DOORS = [
+    [1, 10], [1, 44], [3, 5], [3, 10], [4, 8], [4, 31], [6, 2], [6, 16], [6, 36], [7, 10],
+    [7, 37], [9, 19], [11, 13], [11, 14], [11, 17], [12, 23], [12, 38], [13, 18], [13, 22],
+    [15, 27], [16, 51], [19, 38], [20, 21], [21, 38], [24, 25], [25, 38], [26, 38], [27, 28],
+    [27, 38], [30, 51], [36, 37],
+  ];
+  const ROOM_H = 16 * 1.2;
+  const ROW = ROOM_H + 5;              // a room's height and the space below it
+  const FLOOR_GAP_ROWS = [4, 8, 14];   // rows between floors, drawn shorter
+  const rowY = (row) => row * ROW - FLOOR_GAP_ROWS.filter((g) => g < row).length * (ROW - 8);
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const mapEl = document.getElementById('map');
+  const mapSvg = document.getElementById('map-svg');
+  const mapBtn = document.getElementById('map-btn');
+  let mapState = { visited: [], kids: [] };
+  const pictures = {};          // room -> data: URL of its picture
+  let picturesAsked = false;
+
+  const place = (room) => SAME_PLACE[room] || room;
+
+  function roomBox(id) {
+    const r = ROOMS[id];
+    return r && { x: r[1], y: rowY(r[2]), w: r[3], h: ROOM_H };
+  }
+
+  function svg(tag, attrs, text) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const k in attrs) el.setAttribute(k, attrs[k]);
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
+  // The line of a door between two rooms: straight across when they are
+  // side by side or one above the other, slanted otherwise.
+  function doorLine(a, b) {
+    if (a.y === b.y) {
+      const [l, r] = a.x < b.x ? [a, b] : [b, a];
+      return [l.x + l.w, a.y + a.h / 2, r.x, a.y + a.h / 2];
+    }
+    const [t, u] = a.y < b.y ? [a, b] : [b, a];
+    const lo = Math.max(t.x, u.x);
+    const hi = Math.min(t.x + t.w, u.x + u.w);
+    if (lo < hi) return [(lo + hi) / 2, t.y + t.h, (lo + hi) / 2, u.y];
+    const x1 = Math.max(t.x + 2, Math.min(t.x + t.w - 2, u.x + u.w / 2));
+    const x2 = Math.max(u.x + 2, Math.min(u.x + u.w - 2, x1));
+    return [x1, t.y + t.h, x2, u.y];
+  }
+
+  // Pictures come as [count] then [room][w u16][h u16][length u32][PackBits].
+  function onPictures(bytes) {
+    let i = 2;
+    for (let n = 0; n < bytes[1]; n++) {
+      const room = bytes[i];
+      const w = bytes[i + 1] | (bytes[i + 2] << 8);
+      const h = bytes[i + 3] | (bytes[i + 4] << 8);
+      const len = bytes[i + 5] | (bytes[i + 6] << 8) | (bytes[i + 7] << 16) | (bytes[i + 8] << 24);
+      i += 9;
+      const got = unpack(bytes.subarray(0, i + len), i);
+      i += len;
+      if (got !== w * h) continue;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const cx = c.getContext('2d');
+      const img = cx.createImageData(w, h);
+      const px = new Uint32Array(img.data.buffer);
+      for (let k = 0; k < w * h; k++) px[k] = palette[unpacked[k]];
+      cx.putImageData(img, 0, 0);
+      pictures[room] = c.toDataURL();
+    }
+    drawMap();
+  }
+
+  function drawMap() {
+    if (mapEl.hidden) return;
+    mapSvg.textContent = '';
+    const seen = new Set(mapState.visited.map(place).filter((r) => ROOMS[r]));
+    const here = new Map();
+    for (const k of mapState.kids) {
+      const r = place(k.room);
+      if (!ROOMS[r]) continue;
+      seen.add(r);
+      if (!here.has(r)) here.set(r, []);
+      here.get(r).push(k);
+    }
+
+    for (const [name, top, bottom] of FLOORS) {
+      const rooms = [...seen].filter((r) => ROOMS[r][2] >= top && ROOMS[r][2] <= bottom);
+      if (!rooms.length) continue;
+      const x = Math.min(...rooms.map((r) => ROOMS[r][1]));
+      const y = rowY(Math.min(...rooms.map((r) => ROOMS[r][2])));
+      mapSvg.appendChild(svg('text', { x, y: y - 1.5, class: 'floor' }, name));
+    }
+
+    for (const [a, b] of DOORS) {
+      if (!seen.has(a) || !seen.has(b)) continue;
+      const l = doorLine(roomBox(a), roomBox(b));
+      mapSvg.appendChild(svg('line', { x1: l[0], y1: l[1], x2: l[2], y2: l[3], class: 'door' }));
+    }
+
+    for (const id of seen) {
+      const box = roomBox(id);
+      const kids = here.get(id) || [];
+      const mine = kids.some((k) => k.you);
+      const picture = pictures[id] || pictures[Object.keys(SAME_PLACE).find((k) => SAME_PLACE[k] === id)];
+      if (picture) {
+        mapSvg.appendChild(svg('image', { href: picture, x: box.x, y: box.y, width: box.w, height: box.h, preserveAspectRatio: 'none' }));
+      }
+      mapSvg.appendChild(svg('rect', { x: box.x, y: box.y, width: box.w, height: box.h, class: mine ? 'room mine' : picture ? 'room pictured' : 'room' }));
+      const name = ROOMS[id][0];
+      mapSvg.appendChild(svg('rect', { x: box.x, y: box.y, width: Math.min(box.w, name.length * 2.1 + 2), height: 4.6, class: 'label' }));
+      mapSvg.appendChild(svg('text', { x: box.x + 1, y: box.y + 3.5, class: 'name' }, name));
+      // Each kid as a dot with an initial; yours stands out. More than
+      // fit are counted.
+      const fit = Math.max(1, Math.floor((box.w - 1) / 6));
+      kids.sort((p, q) => q.you - p.you);
+      kids.slice(0, kids.length > fit ? fit - 1 : fit).forEach((k, i) => {
+        const cx = box.x + 3.5 + i * 6;
+        const cy = box.y + box.h - 3.5;
+        const g = svg('g', { class: k.you ? 'kid you' : 'kid' });
+        g.appendChild(svg('title', {}, k.name + (k.you ? ' (you)' : '')));
+        g.appendChild(svg('circle', { cx, cy, r: 2.7 }));
+        g.appendChild(svg('text', { x: cx, y: cy + 1.25 }, k.name[0]));
+        mapSvg.appendChild(g);
+      });
+      if (kids.length > fit) {
+        mapSvg.appendChild(svg('text', { x: box.x + 1.5 + (fit - 1) * 6, y: box.y + box.h - 2.2, class: 'more' }, '+' + (kids.length - fit + 1)));
+      }
+    }
+
+    // Show the part of the house that is known, not too close up.
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (const id of seen) {
+      const b = roomBox(id);
+      x1 = Math.min(x1, b.x); y1 = Math.min(y1, b.y - 6);
+      x2 = Math.max(x2, b.x + b.w); y2 = Math.max(y2, b.y + b.h);
+    }
+    if (x1 === Infinity) { x1 = 0; y1 = 0; x2 = 300; y2 = rowY(18); }
+    const w = Math.max(x2 - x1 + 6, 140);
+    const h = Math.max(y2 - y1 + 6, 60);
+    mapSvg.setAttribute('viewBox', [(x1 + x2 - w) / 2, (y1 + y2 - h) / 2, w, h].join(' '));
+
+    // Who is where, in words, for those who cannot tell the dots apart.
+    const list = document.getElementById('map-who');
+    list.textContent = '';
+    const byRoom = new Map();
+    for (const k of mapState.kids) {
+      const r = place(k.room);
+      const where = ROOMS[r] ? ROOMS[r][0] : 'Somewhere else';
+      if (!byRoom.has(where)) byRoom.set(where, []);
+      byRoom.get(where).push(k);
+    }
+    for (const [where, kids] of byRoom) {
+      kids.sort((p, q) => q.you - p.you);
+      const li = document.createElement('li');
+      li.textContent = where + ': ' + kids.map((k) => (k.you ? 'you (' + k.name + ')' : k.name)).join(', ');
+      if (kids[0].you) li.className = 'you';
+      list.appendChild(li);
+    }
+  }
+
+  function toggleMap(show) {
+    mapEl.hidden = show === undefined ? !mapEl.hidden : !show;
+    mapBtn.setAttribute('aria-pressed', String(!mapEl.hidden));
+    // The pictures are only fetched once somebody looks at the map.
+    if (!mapEl.hidden && !picturesAsked && ws && ws.readyState === 1) {
+      picturesAsked = true;
+      ws.send(JSON.stringify({ type: 'pictures' }));
+    }
+    drawMap();
+  }
+
+  mapBtn.addEventListener('click', () => toggleMap());
+  mapEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    toggleMap(false);
+  });
+
   // --- Talking -----------------------------------------------------------
 
   // The line to say is always there while playing; the Talk verb (or a
@@ -522,6 +739,11 @@
 
   window.addEventListener('keydown', (e) => {
     if (!playing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Tab' || (e.key === 'Escape' && !mapEl.hidden)) {
+      e.preventDefault();
+      toggleMap(e.key === 'Tab' ? undefined : false);
+      return;
+    }
     // Typing a line to say is not game input.
     if (document.activeElement === sayText) return;
     let code = 0;
@@ -548,6 +770,7 @@
   function connect() {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(proto + '//' + location.host + '/ws?hub=1');
+    picturesAsked = false;
     ws.binaryType = 'arraybuffer';
 
     ws.addEventListener('open', () => {
@@ -567,6 +790,7 @@
           askPassword(msg.game, msg.reason);
         } else if (msg.type === 'entered') {
           inGame = true;
+          picturesAsked = false;
           unlocking = null;
           createPassword.value = '';
           hubStatusEl.classList.remove('error');
@@ -583,6 +807,9 @@
           if (!playing && inGame) renderLobby(msg);
         } else if (msg.type === 'notice') {
           showNotice(msg);
+        } else if (msg.type === 'map') {
+          mapState = msg;
+          drawMap();
         } else if (msg.type === 'talk') {
           if (playing) openSay();
         } else if (msg.type === 'joined') {
@@ -601,7 +828,8 @@
         onAudio(e.data);
         return;
       }
-      if (bytes[0] === MSG_FRAME) onFrame(bytes);
+      if (bytes[0] === MSG_ROOMS) onPictures(bytes);
+      else if (bytes[0] === MSG_FRAME) onFrame(bytes);
       else if (bytes[0] === MSG_PALETTE) onPalette(bytes);
       else if (bytes[0] === MSG_LOBBY) {
         pickIndexed.set(bytes.subarray(1, 1 + pickIndexed.length));

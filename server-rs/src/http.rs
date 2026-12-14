@@ -332,6 +332,11 @@ impl Conn {
                     }
                 }
             }
+            "pictures" => {
+                if let Some(g) = &self.game {
+                    g.send_pictures(self.id);
+                }
+            }
             "say" => {
                 let Some(g) = &self.game else { return };
                 let Some(text) = msg.get("text").and_then(Value::as_str) else { return };

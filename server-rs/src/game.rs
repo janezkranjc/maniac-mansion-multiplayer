@@ -37,6 +37,8 @@ pub struct Member {
     pub last_cursor: i16,
     pub room: u8,
     pub last_input: Instant,
+    /// Has opened the map, so is sent the pictures of the rooms.
+    pub wants_pictures: bool,
 }
 
 pub struct GameState {
@@ -55,6 +57,12 @@ pub struct GameState {
     pub played: bool,
     /// Since when nobody has had a kid in it.
     pub unplayed_since: Option<Instant>,
+    /// For the map: rooms the players' kids have been in, and the room of
+    /// each player's kid, as (engine player number, room).
+    pub visited: Vec<u64>,
+    pub kid_rooms: Vec<(usize, u64)>,
+    /// Each room's picture as it goes into a MSG_ROOMS message.
+    pub pictures: std::collections::BTreeMap<u8, Vec<u8>>,
 }
 
 pub struct Game {
@@ -121,6 +129,9 @@ impl Game {
                 empty_since: Some(Instant::now()),
                 played: false,
                 unplayed_since: None,
+                visited: Vec::new(),
+                kid_rooms: Vec::new(),
+                pictures: std::collections::BTreeMap::new(),
             }),
         }
     }
@@ -206,6 +217,48 @@ impl Game {
         }
     }
 
+    /// The map as one player sees it: where every player's kid is, which
+    /// one is theirs, and the rooms that have been visited.
+    fn map_json(&self, st: &GameState, to: u64) -> String {
+        let kids: Vec<Value> = st
+            .kid_rooms
+            .iter()
+            .filter_map(|&(p, room)| {
+                let id = st.slots.get(p).copied().flatten()?;
+                let m = st.members.get(&id).filter(|m| m.joined)?;
+                Some(json!({ "name": player_name(m.kid, m.number), "kid": m.kid, "room": room, "you": id == to }))
+            })
+            .collect();
+        json!({ "type": "map", "visited": st.visited, "kids": kids }).to_string()
+    }
+
+    /// The browser opened the map: send it every room picture there is,
+    /// and the new ones from now on.
+    pub fn send_pictures(&self, id: u64) {
+        let mut st = self.state.lock().unwrap();
+        let Some(m) = st.members.get_mut(&id) else { return };
+        if m.wants_pictures {
+            return;
+        }
+        m.wants_pictures = true;
+        let st = &*st;
+        let mut out = vec![MSG_ROOMS, st.pictures.len() as u8];
+        for p in st.pictures.values() {
+            out.extend_from_slice(p);
+        }
+        if let Some(m) = st.members.get(&id) {
+            send(m, Out::Binary(out));
+        }
+    }
+
+    fn broadcast_map(&self, st: &GameState) {
+        for (&id, m) in &st.members {
+            if m.joined {
+                send(m, Out::Text(self.map_json(st, id)));
+            }
+        }
+    }
+
     fn broadcast_lobby(&self, st: &GameState) {
         let text = self.lobby_json(st);
         for m in st.members.values() {
@@ -263,6 +316,7 @@ impl Game {
             last_cursor: -1,
             room: 0,
             last_input: Instant::now(),
+            wants_pictures: false,
         };
         send(
             &m,
@@ -500,6 +554,28 @@ impl Game {
                 let Ok(ev) = serde_json::from_slice::<Value>(&msg[1..]) else { return false };
                 return self.engine_event(&mut st, &ev);
             }
+            b'R' if msg.len() >= 6 => {
+                // A room's whole background: [room][width u16][height u16] + pixels.
+                let (room, w, h) = (msg[1], u16::from_le_bytes([msg[2], msg[3]]) as usize, u16::from_le_bytes([msg[4], msg[5]]) as usize);
+                let pixels = &msg[6..];
+                if w == 0 || h == 0 || pixels.len() != w * h {
+                    return false;
+                }
+                let mut packed = Vec::new();
+                pack_bits(pixels, &mut packed);
+                let mut entry = vec![room];
+                entry.extend_from_slice(&msg[2..6]);
+                entry.extend_from_slice(&(packed.len() as u32).to_le_bytes());
+                entry.extend_from_slice(&packed);
+                let mut one = vec![MSG_ROOMS, 1];
+                one.extend_from_slice(&entry);
+                for m in st.members.values() {
+                    if m.wants_pictures {
+                        send(m, Out::Binary(one.clone()));
+                    }
+                }
+                st.pictures.insert(room, entry);
+            }
             b'P' => {
                 let mut p = Vec::with_capacity(msg.len());
                 p.push(MSG_PALETTE);
@@ -573,6 +649,8 @@ impl Game {
             "ready" => {
                 log(&format!("game {}: world ready", self.id));
                 st.ready = true;
+                st.visited.clear();
+                st.kid_rooms.clear();
                 st.portraits = ev.get("portraits").and_then(Value::as_array).cloned().unwrap_or_default();
                 self.broadcast_lobby(st);
                 false
@@ -598,6 +676,9 @@ impl Game {
                 }
                 if let Some(id) = member_id {
                     self.notify(st, id, "joined", kid, number);
+                    if let Some(m) = st.members.get(&id) {
+                        send(m, Out::Text(self.map_json(st, id)));
+                    }
                 }
                 st.played = true;
                 self.broadcast_lobby(st);
@@ -644,6 +725,16 @@ impl Game {
                         send(m, Out::Text(json!({ "type": "talk" }).to_string()));
                     }
                 }
+                false
+            }
+            "map" => {
+                let list = |key: &str| ev.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+                st.visited = list("visited").iter().filter_map(Value::as_u64).collect();
+                st.kid_rooms = list("players")
+                    .iter()
+                    .filter_map(|pr| Some((pr.get(0)?.as_u64()? as usize, pr.get(1)?.as_u64()?)))
+                    .collect();
+                self.broadcast_map(st);
                 false
             }
             "reset" => {
