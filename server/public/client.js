@@ -499,36 +499,38 @@
   // The mansion floor by floor, each room drawn from the game's own picture
   // of it, as wide as the room really is. Units are the game's 8 pixel
   // columns; a room is 16 of them high, drawn 1.2 times as tall since the
-  // game's pixels were taller than wide on a 4:3 screen. Rooms are placed where their doors are: a
-  // door at the left edge of a room leads to the room on its left, a door
-  // in the back wall to the room drawn below it.
+  // game's pixels were taller than wide on a 4:3 screen.
+  //
+  // Rooms are placed the way you walk: a door at the left edge of a room
+  // leads to the room drawn on its left, a door in the back wall (walking
+  // up the screen) to the room drawn above, and the way back out (walking
+  // down) to the room below. Ladders and hatches up lead above too.
   //   id: [name, x, row, width]
   const ROOMS = {
     // Top floor
-    28: ['Observatory', 133, 0, 40],
-    23: ['Darkroom', -76, 1, 40], 12: ['Staircase', -33, 1, 80], 38: ['Top floor hall', 50, 1, 80],
-    27: ['Study', 133, 1, 48], 15: ['Attic', 184, 1, 40],
-    21: ['Radio room', -11, 2, 46], 19: ["Edna's room", 38, 2, 44], 26: ["Ed's room", 85, 2, 44],
-    25: ["Ted's room", 132, 2, 60], 24: ['Bathroom', 195, 2, 40],
-    20: ['Green Tentacle', -30, 3, 80], 9: ['Safe room', 53, 3, 40],
+    20: ['Green Tentacle', -30, 0, 80], 9: ['Safe room', 53, 0, 40],
+    21: ['Radio room', -11, 1, 46], 19: ["Edna's room", 38, 1, 44], 26: ["Ed's room", 85, 1, 44],
+    25: ["Ted's room", 132, 1, 60], 24: ['Bathroom', 195, 1, 40], 28: ['Observatory', 238, 1, 40],
+    23: ['Darkroom', -76, 2, 40], 12: ['Staircase', -33, 2, 80], 38: ['Top floor hall', 50, 2, 80],
+    27: ['Study', 133, 2, 48], 15: ['Attic', 184, 2, 40],
     // First floor
-    14: ['Art studio', 7, 5, 40], 11: ['Upstairs hall', 50, 5, 80], 17: ['Music room', 133, 5, 58],
-    13: ['Statue hall', 70, 6, 80],
-    22: ['Medical room', 50, 7, 60], 18: ['Arcade', 113, 7, 80],
+    22: ['Medical room', 50, 4, 60], 18: ['Arcade', 113, 4, 80],
+    13: ['Statue hall', 70, 5, 80],
+    14: ['Art studio', 7, 6, 40], 11: ['Upstairs hall', 50, 6, 80], 17: ['Music room', 133, 6, 58],
     // Ground floor and grounds
-    1: ['Front of the house', 0, 9, 120], 44: ['Street', 123, 9, 40],
-    10: ['Front hall', 50, 10, 80], 3: ['Living room', 133, 10, 80], 5: ['Library', 216, 10, 80],
-    7: ['Kitchen', 50, 11, 80], 37: ['Dining room', 133, 11, 120], 36: ['Pantry', 256, 11, 40],
-    6: ['Back yard', 263, 12, 70], 2: ['Swimming pool', 336, 12, 40],
-    30: ['Laboratory', 127, 13, 80], 51: ['Meteor room', 210, 13, 60], 16: ['Garage', 273, 13, 50],
+    30: ['Laboratory', 127, 8, 80], 51: ['Meteor room', 210, 8, 60], 16: ['Garage', 273, 8, 50],
+    6: ['Back yard', 263, 9, 70],
+    7: ['Kitchen', 50, 10, 80], 37: ['Dining room', 133, 10, 120], 36: ['Pantry', 256, 10, 40],
+    2: ['Swimming pool', 299, 10, 40],
+    10: ['Front hall', 50, 11, 80], 3: ['Living room', 133, 11, 80], 5: ['Library', 216, 11, 80],
+    1: ['Front of the house', 0, 12, 120], 44: ['Street', 123, 12, 40],
     // Basement
-    29: ['Under the house', 0, 15, 120],
-    4: ['Dungeon', -47, 16, 80], 8: ['Basement', 36, 16, 82],
-    31: ['Periscope room', -42, 17, 52],
+    31: ['Periscope room', -42, 14, 52], 29: ['Under the house', 13, 14, 120],
+    4: ['Dungeon', -47, 15, 80], 8: ['Basement', 36, 15, 82],
   };
   // The game shows the garage from the gate as a room of its own.
   const SAME_PLACE = { 52: 16 };
-  const FLOORS = [['Top floor', 0, 3], ['First floor', 5, 7], ['Ground floor', 9, 13], ['Basement', 15, 17]];
+  const FLOORS = [['Top floor', 0, 2], ['First floor', 4, 6], ['Ground floor', 8, 12], ['Basement', 14, 15]];
   // Which rooms have a door between them, from the game's own scripts.
   // Stairs, ladders and hatches to another floor are not drawn.
   const DOORS = [
@@ -539,7 +541,7 @@
   ];
   const ROOM_H = 16 * 1.2;
   const ROW = ROOM_H + 5;              // a room's height and the space below it
-  const FLOOR_GAP_ROWS = [4, 8, 14];   // rows between floors, drawn shorter
+  const FLOOR_GAP_ROWS = [3, 7, 13];   // rows between floors, drawn shorter
   const rowY = (row) => row * ROW - FLOOR_GAP_ROWS.filter((g) => g < row).length * (ROW - 8);
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const mapEl = document.getElementById('map');
@@ -668,7 +670,7 @@
       x1 = Math.min(x1, b.x); y1 = Math.min(y1, b.y - 6);
       x2 = Math.max(x2, b.x + b.w); y2 = Math.max(y2, b.y + b.h);
     }
-    if (x1 === Infinity) { x1 = 0; y1 = 0; x2 = 300; y2 = rowY(18); }
+    if (x1 === Infinity) { x1 = 0; y1 = 0; x2 = 300; y2 = rowY(16); }
     const w = Math.max(x2 - x1 + 6, 140);
     const h = Math.max(y2 - y1 + 6, 60);
     mapSvg.setAttribute('viewBox', [(x1 + x2 - w) / 2, (y1 + y2 - h) / 2, w, h].join(' '));

@@ -170,13 +170,30 @@ const DOORS = 31;
   // you to the front of the house, so it is drawn to the left.
   const at = await evaluate(`(() => {
     const out = {};
-    for (const t of document.querySelectorAll('#map text.name')) out[t.textContent] = t.getBBox().x;
+    for (const t of document.querySelectorAll('#map text.name')) out[t.textContent] = [t.getBBox().x, t.getBBox().y];
     return out;
   })()`);
-  report('the street is to the right of the front of the house', at['Street'] > at['Front of the house']);
+  const left = (a, b) => at[a][0] < at[b][0];
+  const above = (a, b) => at[a][1] < at[b][1];
+  report('the street is to the right of the front of the house', left('Front of the house', 'Street'));
   report('the living room is to the right of the front hall, the library beyond it',
-    at['Front hall'] < at['Living room'] && at['Living room'] < at['Library']);
-  report('the kitchen leads right to the dining room and the pantry', at['Kitchen'] < at['Dining room'] && at['Dining room'] < at['Pantry']);
+    left('Front hall', 'Living room') && left('Living room', 'Library'));
+  report('the kitchen leads right to the dining room and the pantry', left('Kitchen', 'Dining room') && left('Dining room', 'Pantry'));
+  // Walking up the screen through a door in the back wall goes up the map.
+  report('the front door leads up from the front of the house to the hall', above('Front hall', 'Front of the house'));
+  report('the kitchen is up from the hall', above('Kitchen', 'Front hall'));
+  report('the back yard is up from the pantry, the garage up from the back yard',
+    above('Back yard', 'Pantry') && above('Garage', 'Back yard'));
+  report('the swimming pool is down from the back yard', above('Back yard', 'Swimming pool'));
+  report('the statue hall is up from the upstairs hall, its rooms up from it',
+    above('Statue hall', 'Upstairs hall') && above('Medical room', 'Statue hall') && above('Arcade', 'Statue hall'));
+  report("the bedrooms are up from the top floor hall, the ladders lead further up",
+    ["Edna's room", "Ed's room", "Ted's room", 'Radio room'].every((r) => above(r, 'Top floor hall')) &&
+    above('Safe room', "Edna's room") && above('Green Tentacle', 'Radio room'));
+  report('the observatory is up from the study', above('Observatory', 'Study'));
+  report('the periscope room is up from the dungeon', above('Periscope room', 'Dungeon'));
+  report('floors go up the map: top floor, first floor, ground floor, basement',
+    above('Top floor hall', 'Upstairs hall') && above('Upstairs hall', 'Front hall') && above('Front hall', 'Basement'));
   const overlap = await evaluate(`(() => {
     const r = [...document.querySelectorAll('#map .room')].map((e) => e.getBBox());
     for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) {
